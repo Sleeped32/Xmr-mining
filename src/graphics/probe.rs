@@ -12,6 +12,7 @@ use super::CellPixels;
 #[derive(Default)]
 pub(super) struct Reply {
     pub(super) supported: bool,
+    pub(super) text_scaling: bool,
     pub(super) pixels: Option<CellPixels>,
     pub(super) keys: VecDeque<KeyEvent>,
     device_attributes: bool,
@@ -21,7 +22,7 @@ pub(super) fn query(id: u32) -> Reply {
     let mut output = io::stdout().lock();
     if write!(
         output,
-        "\x1b_Gi={id},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[c"
+        "\x1b[1;1H\x1b[6n\x1b]66;w=2; \x1b\\\x1b[6n\x1b]66;s=2; \x1b\\\x1b[6n\x1b_Gi={id},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[c"
     )
     .and_then(|()| output.flush())
     .is_err()
@@ -62,6 +63,7 @@ pub(super) fn query(id: u32) -> Reply {
 
 fn parse(bytes: &[u8], id: u32) -> Reply {
     let mut reply = Reply::default();
+    let mut cursor_reports = Vec::with_capacity(3);
     let mut rest = bytes;
     let request_id = format!("i={id}");
     while let Some((&head, tail)) = rest.split_first() {
@@ -82,6 +84,11 @@ fn parse(bytes: &[u8], id: u32) -> Reply {
             let sequence = &csi[..=end];
             if sequence.starts_with(b"?") && sequence.ends_with(b"c") {
                 reply.device_attributes = true;
+            } else if let Some(column) = sequence
+                .strip_prefix(b"1;")
+                .and_then(|s| s.strip_suffix(b"R"))
+            {
+                cursor_reports.push(column);
             } else if let Some(size) = sequence
                 .strip_prefix(b"6;")
                 .and_then(|s| s.strip_suffix(b"t"))
@@ -111,6 +118,7 @@ fn parse(bytes: &[u8], id: u32) -> Reply {
             rest = tail;
         }
     }
+    reply.text_scaling = cursor_reports == [b"1", b"3", b"5"];
     reply
 }
 
@@ -173,5 +181,12 @@ mod tests {
     fn mismatched_or_negative_replies_cannot_enable_graphics() {
         assert!(!parse(b"\x1b_Gi=7;EINVAL\x1b\\\x1b[?61c", 7).supported);
         assert!(!parse(b"\x1b_Gi=8;OK\x1b\\\x1b[?61c", 7).supported);
+    }
+
+    #[test]
+    fn headline_requires_confirmed_two_cell_scaling() {
+        assert!(parse(b"\x1b[1;1R\x1b[1;3R\x1b[1;5R\x1b[?61c", 7).text_scaling);
+        assert!(!parse(b"\x1b[1;1R\x1b[1;3R\x1b[1;3R\x1b[?61c", 7).text_scaling);
+        assert!(!parse(b"\x1b[1;1R\x1b[1;3R\x1b[?61c", 7).text_scaling);
     }
 }

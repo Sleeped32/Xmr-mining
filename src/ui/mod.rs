@@ -16,12 +16,26 @@ use charts::{CellStyle, Plot};
 use layout::Profile;
 use theme::*;
 
+#[derive(Default)]
+pub(crate) struct Presentation {
+    pub(crate) plot: Option<Plot>,
+    pub(crate) headline: Option<Headline>,
+}
+
+pub(crate) struct Headline {
+    pub(crate) area: Rect,
+    pub(crate) number: String,
+    pub(crate) unit: &'static str,
+    pub(crate) foreground: Color,
+    pub(crate) background: Color,
+}
+
 pub(crate) fn render(
     frame: &mut Frame<'_>,
     app: &App,
     profile: Profile,
     cell_style: CellStyle,
-) -> Option<Plot> {
+) -> Presentation {
     let area = frame.area();
     frame.render_widget(
         Block::default().style(Style::default().bg(INK).fg(TEXT)),
@@ -29,7 +43,7 @@ pub(crate) fn render(
     );
     if profile == Profile::BelowMinimum {
         below_minimum(frame, area, app.route);
-        return None;
+        return Presentation::default();
     }
 
     let [header, body, footer] = Layout::vertical([
@@ -45,13 +59,16 @@ pub(crate) fn render(
     ));
     let picker = app.archive_picker(profile);
     let modal = app.overlay.is_some() || app.inspector_overlay(profile) || picker;
-    let plot = match app.route {
+    let presentation = match app.route {
         Route::Overview => overview(frame, body, app, profile, cell_style),
         Route::Workers => {
             workers(frame, body, app, profile, modal);
-            None
+            Presentation::default()
         }
-        Route::History => history(frame, body, app, profile, cell_style),
+        Route::History => Presentation {
+            plot: history(frame, body, app, profile, cell_style),
+            headline: None,
+        },
     };
     footer_bar(frame, footer, app, profile);
     if let Some(overlay) = app.overlay {
@@ -65,7 +82,11 @@ pub(crate) fn render(
         frame.render_widget(Clear, region);
         panels::catalogue(frame, region, app, true, true);
     }
-    if modal { None } else { plot }
+    if modal {
+        Presentation::default()
+    } else {
+        presentation
+    }
 }
 
 fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
@@ -135,7 +156,7 @@ fn overview(
     app: &App,
     profile: Profile,
     cell_style: CellStyle,
-) -> Option<Plot> {
+) -> Presentation {
     let chart_focused = app.focus() == Pane::Chart && app.overlay.is_none();
     let roster_focused = app.focus() == Pane::Roster && app.overlay.is_none();
     let stats = app.demo.stats(app.mode);
@@ -187,35 +208,36 @@ fn overview(
             MUTED,
         );
         panels::roster(frame, roster, app, roster_focused);
-        return rendered;
+        return Presentation {
+            plot: rendered,
+            headline: None,
+        };
     }
 
     let is_wide = profile == Profile::Wide;
-    let spacious = is_wide && area.height >= 30;
+    let reported = app.demo.roster(app.mode).rows().len();
+    let roster_limit = if is_wide { (area.height / 3).max(6) } else { 6 };
+    let roster_height =
+        (reported + 3 + usize::from(reported > 3)).clamp(5, usize::from(roster_limit)) as u16;
     let [_, metrics, _, mid, _, roster] = Layout::vertical([
-        Constraint::Length(if spacious { 2 } else { 1 }),
-        Constraint::Length(if is_wide { 6 } else { 5 }),
+        Constraint::Length(1),
+        Constraint::Length(5),
         Constraint::Length(1),
         Constraint::Min(9),
         Constraint::Length(1),
-        Constraint::Length(if spacious {
-            9
-        } else if is_wide {
-            7
-        } else {
-            5
-        }),
+        Constraint::Length(roster_height),
     ])
     .areas(area);
     let cards: [Rect; 4] = Layout::horizontal([
-        Constraint::Percentage(34),
-        Constraint::Percentage(19),
-        Constraint::Percentage(19),
+        Constraint::Percentage(32),
+        Constraint::Percentage(20),
+        Constraint::Percentage(20),
         Constraint::Percentage(28),
     ])
     .spacing(1)
     .areas(metrics);
     let title = format!("{} hashrate", app.mode.title());
+    let mut headline = None;
     for (i, (title, value)) in [
         (title.as_str(), panels::rate(stats.rate)),
         ("3h average", panels::rate(stats.avg_3h)),
@@ -227,12 +249,12 @@ fn overview(
     {
         let accent = if i == 0 { ORANGE } else { TEXT };
         let inside = panel(frame, cards[i], title, accent, false).inner(Margin::new(1, 0));
-        // Keep the value slot two rows tall for the planned Kitty headline treatment.
-        let [slot, foot] =
-            Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(inside);
-        frame.render_widget(Paragraph::new(value).style(bold(accent)), slot);
-        if i == 3 {
-            text(frame, foot, panels::fleet_breakdown(app), MUTED);
+        let [first, middle, last] = Layout::vertical([Constraint::Length(1); 3]).areas(inside);
+        frame.render_widget(Paragraph::new(value.as_str()).style(bold(accent)), middle);
+        if i == 0 && is_wide {
+            headline = headline_slot(first, value.as_str());
+        } else if i == 3 {
+            text(frame, last, panels::fleet_breakdown(app), MUTED);
         }
     }
     let [plot, rail] = Layout::horizontal([
@@ -254,19 +276,38 @@ fn overview(
         false,
         cell_style,
     );
-    if is_wide && rail.height >= 12 {
-        let counters_height = if rail.height >= 14 { 7 } else { 5 };
-        let [wallet, counters] =
-            Layout::vertical([Constraint::Min(5), Constraint::Length(counters_height)])
-                .spacing(1)
-                .areas(rail);
+    // Keep eight wallet rows, five counter rows, and their gutter.
+    if is_wide && rail.height >= 14 {
+        let [wallet, counters] = Layout::vertical([Constraint::Min(5), Constraint::Length(5)])
+            .spacing(1)
+            .areas(rail);
         panels::wallet(frame, wallet, app, false);
         panels::shares(frame, counters, app);
     } else {
         panels::wallet(frame, rail, app, false);
     }
     panels::roster(frame, roster, app, roster_focused);
-    rendered
+    Presentation {
+        plot: rendered,
+        headline,
+    }
+}
+
+fn headline_slot(first: Rect, value: &str) -> Option<Headline> {
+    let (number, unit) = value.split_once(' ')?;
+    let unit = match unit {
+        "H/s" => "H/s",
+        "kH/s" => "kH/s",
+        _ => return None,
+    };
+    let width = u16::try_from(number.len() * 2 + 1 + unit.len()).ok()?;
+    (first.height == 1 && width <= first.width).then(|| Headline {
+        area: Rect::new(first.x, first.y, width, 2),
+        number: number.to_owned(),
+        unit,
+        foreground: ORANGE,
+        background: PANEL,
+    })
 }
 
 fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal: bool) {
@@ -428,7 +469,7 @@ fn render_chart(
     text(frame, source_row, source, MUTED);
     let choices = Range::ALL.into_iter().map(|choice| {
         if choice == app.range() {
-            Span::styled(format!("[{}] ", choice.label()), bold(accent))
+            Span::styled(format!("[{}] ", choice.label()), bold(INK).bg(accent))
         } else {
             Span::styled(format!(" {}  ", choice.label()), Style::default().fg(MUTED))
         }
@@ -480,10 +521,15 @@ fn worker_chart_source(series: &crate::data::Series<'_>) -> String {
         return format!("Local replay · 1 rate · {}", utc(first.ts, "%H:%M:%S UTC"));
     };
     let count = 2 + rates.count();
+    let time = if first.ts / 60_000 == last.ts / 60_000 {
+        "%H:%M:%S"
+    } else {
+        "%H:%M"
+    };
     format!(
         "Local · {count} rates · {}–{} UTC",
-        utc(first.ts, "%H:%M"),
-        utc(last.ts, "%H:%M")
+        utc(first.ts, time),
+        utc(last.ts, time)
     )
 }
 
@@ -640,18 +686,31 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
             ],
         }
     };
-    let mut line = String::new();
+    let mut spans = Vec::new();
+    let mut used = 0;
     for hint in hints {
-        let separator = if line.is_empty() { "" } else { "   " };
-        if Span::raw(&line).width() + separator.len() + Span::raw(*hint).width()
-            > usize::from(body.width.saturating_sub(2))
-        {
+        let separator = if spans.is_empty() { "" } else { "   " };
+        used += separator.len() + Span::raw(*hint).width();
+        if used > usize::from(body.width.saturating_sub(2)) {
             break;
         }
-        line.push_str(separator);
-        line.push_str(hint);
+        let (key, description) = hint
+            .strip_prefix("[ ]")
+            .map(|rest| ("[ ]", rest))
+            .unwrap_or_else(|| {
+                hint.find(' ')
+                    .map_or((*hint, ""), |split| hint.split_at(split))
+            });
+        spans.push(Span::raw(separator));
+        spans.push(Span::styled(key, Style::default().fg(ORANGE)));
+        spans.push(Span::raw(description));
     }
-    text(frame, body.inner(Margin::new(1, 0)), line, MUTED);
+    text(
+        frame,
+        body.inner(Margin::new(1, 0)),
+        Line::from(spans),
+        MUTED,
+    );
 }
 
 fn below_minimum(frame: &mut Frame<'_>, area: Rect, route: Route) {
@@ -774,6 +833,40 @@ mod tests {
         assert!(restored.contains("Enter History") && restored.contains("q Quit"));
         assert!(restored.contains("Wallet · 06 Dec 05:55 UTC"));
         assert!(restored.contains("HashVault · 06 Dec 06:12 UTC"));
+    }
+
+    #[test]
+    fn minimum_overview_keeps_both_stale_rows_visible_and_shows_age() {
+        let mut app = App::default();
+        for _ in 0..2 {
+            app.handle_key(KeyEvent::from(KeyCode::Char('d')), Profile::Stacked);
+        }
+        let screen = render_text(&app, 64, 20);
+        assert!(screen.contains("STALE") && screen.contains("30s ago"));
+        assert!(screen.contains("worker-01") && screen.contains("worker-02"));
+        assert!(screen.contains("Focus") && screen.contains("Tab Chart"));
+    }
+
+    #[test]
+    fn minimum_overview_shows_two_dense_rows_and_the_visible_range() {
+        let mut app = App::default();
+        for _ in 0..7 {
+            app.handle_key(KeyEvent::from(KeyCode::Char('d')), Profile::Stacked);
+        }
+        app.handle_key(KeyEvent::from(KeyCode::Down), Profile::Stacked);
+        let screen = render_text(&app, 64, 20);
+        assert!(screen.contains("26–27 of 27"));
+        assert!(screen.contains("worker-01") && screen.contains("worker-02"));
+    }
+
+    #[test]
+    fn short_wide_dense_overview_preserves_the_wallet_ledger() {
+        let mut app = App::default();
+        for _ in 0..7 {
+            app.handle_key(KeyEvent::from(KeyCode::Char('d')), Profile::Wide);
+        }
+        let screen = render_text(&app, 128, 34);
+        assert!(screen.contains("Confirmed") && screen.contains("Daily paid"));
     }
 
     #[test]

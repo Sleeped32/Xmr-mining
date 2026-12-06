@@ -9,6 +9,7 @@ use std::{io, process::ExitCode};
 
 use app::{App, Response};
 use event::{Events, Input};
+use ratatui::layout::{Position, Rect};
 use ui::layout::Profile;
 
 fn main() -> ExitCode {
@@ -30,12 +31,21 @@ fn run() -> io::Result<u8> {
         let mut app = App::new(demo);
         let mut profile = Profile::BelowMinimum;
         loop {
-            let mut plot = None;
+            let size = terminal.size()?;
+            if size == terminal.get_frame().area().as_size() {
+                graphics.restore_headline()?;
+            } else {
+                // Clear the old glyph footprint even if a second resize returns to the old size.
+                graphics.discard_headline();
+                terminal.resize(Rect::from((Position::ORIGIN, size)))?;
+            }
+            let mut presentation = ui::Presentation::default();
             terminal.draw(|frame| {
                 profile = Profile::from_size(frame.area().width, frame.area().height);
-                plot = ui::render(frame, &app, profile, graphics.cell_style);
+                presentation = ui::render(frame, &app, profile, graphics.cell_style);
             })?;
-            graphics.sync(plot);
+            graphics.show_headline(presentation.headline)?;
+            graphics.sync(presentation.plot);
 
             let mut redraw = false;
             while !redraw {

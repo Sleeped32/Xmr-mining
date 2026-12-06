@@ -42,14 +42,31 @@ impl Plot {
     }
 
     pub(crate) fn project(&self, point: Sample, width: u16, height: u16) -> (i32, i32) {
+        (
+            self.x_at(point.ts, width),
+            self.y_at(u128::from(point.rate.unwrap_or(0)), height),
+        )
+    }
+
+    pub(crate) fn x_at(&self, ts: u64, width: u16) -> i32 {
         let span = u128::from(self.end.saturating_sub(self.start).max(1));
         let cell = width.checked_div(self.area.width).unwrap_or(0);
         let x = u128::from(cell / 2)
-            + u128::from(width.saturating_sub(cell))
-                * u128::from(point.ts.saturating_sub(self.start))
+            + u128::from(width.saturating_sub(cell)) * u128::from(ts.saturating_sub(self.start))
                 / span;
-        let y = self.y_at(u128::from(point.rate.unwrap_or(0)), height);
-        (x.min(u128::from(width.saturating_sub(1))) as i32, y)
+        x.min(u128::from(width.saturating_sub(1))) as i32
+    }
+
+    pub(crate) fn time_ticks(&self) -> impl Iterator<Item = u64> {
+        let divisions: u16 = if self.area.width >= 82 { 4 } else { 2 };
+        (0..=divisions).map(move |index| {
+            self.start + (self.end - self.start) * u64::from(index) / u64::from(divisions)
+        })
+    }
+
+    pub(crate) fn time_grid(&self) -> impl Iterator<Item = u64> {
+        self.time_ticks()
+            .filter(|&at| self.start < at && at < self.end)
     }
 
     pub(crate) fn y_at(&self, level: u128, height: u16) -> i32 {
@@ -112,11 +129,7 @@ pub(super) fn draw(
             MUTED,
         );
     }
-    for (numerator, at) in [
-        (0, series.start),
-        (1, series.start + (series.end - series.start) / 2),
-        (2, series.end),
-    ] {
+    for at in plot.time_ticks() {
         let label = utc(
             at,
             if range == Range::Day {
@@ -125,8 +138,11 @@ pub(super) fn draw(
                 "%d %b"
             },
         );
-        let pad = plot_area.width.saturating_sub(label.len() as u16);
-        let x = plot_area.x + (u32::from(pad) * numerator / 2) as u16;
+        let label_width = label.len() as u16;
+        let x = plot_area.x
+            + (plot.x_at(at, plot_area.width) as u16)
+                .saturating_sub(label_width / 2)
+                .min(plot_area.width.saturating_sub(label_width));
         text(
             frame,
             Rect::new(x, time_row, label.len() as u16, 1),
@@ -257,6 +273,10 @@ fn draw_cells(frame: &mut Frame<'_>, plot: &Plot, style: CellStyle) {
     });
     let grid = plot.ticks();
     let buffer = frame.buffer_mut();
+    let vertical = plot
+        .time_grid()
+        .map(|ts| plot.x_at(ts, area.width) as u16)
+        .collect::<Vec<_>>();
     for row in 0..area.height {
         let tick = grid.iter().any(|(y, _)| *y == row);
         for column in 0..area.width {
@@ -291,6 +311,13 @@ fn draw_cells(frame: &mut Frame<'_>, plot: &Plot, style: CellStyle) {
             } else if tick {
                 cell.set_symbol(if style == CellStyle::Ascii { "." } else { "·" })
                     .set_fg(RULE);
+            } else if vertical.contains(&column) {
+                cell.set_symbol(if style == CellStyle::Ascii {
+                    ":"
+                } else {
+                    "┆"
+                })
+                .set_fg(RULE);
             }
         }
     }

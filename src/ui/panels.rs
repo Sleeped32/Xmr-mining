@@ -170,7 +170,14 @@ impl Column {
     fn cell(self, worker: &Worker, width: u16, now_ms: u64) -> String {
         match self {
             Self::Name => elide(&worker.name, width.saturating_sub(1)),
-            Self::State => worker.state().into(),
+            Self::State => {
+                let mark = match worker.offline {
+                    Some(true) => '○',
+                    Some(false) => '●',
+                    None => '◇',
+                };
+                format!("{mark} {}", worker.state())
+            }
             Self::Rate => rate(worker.stats.rate),
             Self::Hour => rate(worker.stats.avg_1h),
             Self::Valid => count(worker.stats.valid_shares),
@@ -219,12 +226,44 @@ fn visible_window(len: usize, selected: usize, height: u16) -> std::ops::Range<u
 pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool) {
     let roster = app.demo.roster(app.mode);
     let status = roster.state(app.demo.now_ms());
+    let rows = app.roster_rows().collect::<Vec<_>>();
+    let selected = app
+        .selected_worker()
+        .and_then(|worker| rows.iter().position(|row| row.name == worker.name));
+    let body_height = area.height.saturating_sub(3);
+    let filtered = !app.roster_query().is_empty();
+    let needs_summary = !rows.is_empty()
+        && (rows.len() > usize::from(body_height) || status == RosterState::Stale || filtered);
+    let show_footer = body_height >= 4 && needs_summary;
+    let shown = visible_window(
+        rows.len(),
+        selected.unwrap_or(0),
+        body_height - u16::from(show_footer),
+    );
+    let span = || format!("{}–{} of {}", shown.start + 1, shown.end, rows.len());
     let (title, color) = match status {
-        RosterState::Fresh => ("Reported workers", TEXT),
-        RosterState::Stale => ("Last reported workers · STALE", AMBER),
-        RosterState::Unavailable => ("Worker data unavailable", AMBER),
+        RosterState::Fresh if needs_summary && !show_footer => {
+            let summary = if filtered {
+                match_count(&shown, rows.len())
+            } else {
+                span()
+            };
+            (format!("Reported workers · {summary}"), TEXT)
+        }
+        RosterState::Fresh => ("Reported workers".into(), TEXT),
+        RosterState::Stale if !show_footer => {
+            let last = age(roster.last_complete(), app.demo.now_ms());
+            let title = if shown.len() < rows.len() {
+                format!("Workers · STALE {last} ago · {}", span())
+            } else {
+                format!("Workers · STALE · {last} ago")
+            };
+            (title, AMBER)
+        }
+        RosterState::Stale => ("Last reported workers · STALE".into(), AMBER),
+        RosterState::Unavailable => ("Worker data unavailable".into(), AMBER),
     };
-    let inside = panel(frame, area, title, color, focused);
+    let inside = panel(frame, area, &title, color, focused);
     if roster.rows().is_empty() {
         let message = match (status, app.mode) {
             (RosterState::Unavailable, _) => "No complete worker response",
@@ -235,7 +274,6 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
         text(frame, inside.inner(Margin::new(1, 0)), message, color);
         return;
     }
-    let rows = app.roster_rows().collect::<Vec<_>>();
     if rows.is_empty() {
         text(
             frame,
@@ -266,17 +304,6 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
         &[(42, Name), (22, State), (36, Rate)]
     };
     let [head, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inside);
-    let filtered = !app.roster_query().is_empty();
-    let show_footer = body.height > 1
-        && (rows.len() > usize::from(body.height) || status == RosterState::Stale || filtered);
-    let selected = app
-        .selected_worker()
-        .and_then(|worker| rows.iter().position(|row| row.name == worker.name));
-    let shown = visible_window(
-        rows.len(),
-        selected.unwrap_or(0),
-        body.height - u16::from(show_footer),
-    );
     frame.render_widget(Block::default().style(Style::default().bg(CHROME)), head);
     let slots = Layout::horizontal(
         columns
@@ -298,6 +325,7 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
         let row = Rect::new(body.x, y, body.width, 1);
         let worker = rows[index];
         let current = selected == Some(index);
+        stripe(frame, row, index);
         if current {
             frame.render_widget(Block::default().style(Style::default().bg(SELECTED)), row);
             if focused {
@@ -327,12 +355,7 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
                 roster.rows().len()
             )
         } else {
-            format!(
-                "{}–{} of {} reported",
-                shown.start + 1,
-                shown.end,
-                rows.len()
-            )
+            format!("{} reported", span())
         };
         let line = if status == RosterState::Stale && !filtered && rows.len() <= shown.len() {
             fleet_breakdown(app)
@@ -352,6 +375,12 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
             line,
             color,
         );
+    }
+}
+
+fn stripe(frame: &mut Frame<'_>, row: Rect, index: usize) {
+    if index % 2 == 1 {
+        frame.render_widget(Block::default().style(Style::default().bg(STRIPE)), row);
     }
 }
 
@@ -378,87 +407,112 @@ pub(super) fn inspector(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
     };
     let stats = &worker.stats;
     let now = app.demo.now_ms();
-    let lines = vec![
+    let [identity, averages, _, observations] = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Length(4),
+        Constraint::Length(1),
+        Constraint::Min(0),
+    ])
+    .areas(inside);
+    let headings = vec![
         Line::from(vec![
             Span::styled(&worker.name, bold(TEXT)),
             Span::raw("  "),
             Span::styled(worker.state(), bold(worker_color(worker))),
         ]),
-        Line::raw(""),
         Line::from(vec![
             Span::styled("Reported rate  ", Style::default().fg(MUTED)),
             Span::styled(rate(stats.rate), bold(ORANGE)),
         ]),
-        Line::raw(""),
-        Line::from(format!(
-            "1h avg  {}     3h avg  {}",
-            rate(stats.avg_1h),
-            rate(stats.avg_3h)
-        )),
-        Line::from(format!(
-            "6h avg  {}     24h avg {}",
-            rate(stats.avg_6h),
-            rate(stats.avg_24h)
-        )),
-        Line::raw(""),
-        Line::from(format!(
-            "Last share {}   Heartbeat {}",
-            last_share(worker, now),
-            age(worker.last_heart_beat, now)
-        )),
-        Line::from(format!("Active miners {}", count(worker.active_miners))),
-        Line::raw(""),
-        Line::from(Span::styled("Reported share counters", bold(TEXT))),
-        Line::from(format!(
-            "Valid {}   Invalid {}   Stale {}",
-            count(stats.valid_shares),
-            count(stats.invalid_shares),
-            count(stats.stale_shares)
-        )),
     ];
     frame.render_widget(
-        Paragraph::new(lines)
+        Paragraph::new(headings)
             .style(Style::default().fg(MUTED))
             .wrap(Wrap { trim: false }),
-        inside.inner(Margin::new(1, 0)),
+        identity.inner(Margin::new(1, 0)),
+    );
+    value_rows(
+        frame,
+        averages,
+        &[
+            ("1h average", rate(stats.avg_1h)),
+            ("3h average", rate(stats.avg_3h)),
+            ("6h average", rate(stats.avg_6h)),
+            ("24h average", rate(stats.avg_24h)),
+        ],
+    );
+    value_rows(
+        frame,
+        observations,
+        &[
+            ("Last share", last_share(worker, now)),
+            ("Heartbeat", age(worker.last_heart_beat, now)),
+            ("Active miners", count(worker.active_miners)),
+            ("Valid shares", count(stats.valid_shares)),
+            ("Invalid shares", count(stats.invalid_shares)),
+            ("Stale shares", count(stats.stale_shares)),
+        ],
     );
 }
 
 pub(super) fn wallet(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool) {
     let inside = panel(frame, area, "Wallet and payout   XMR", TEXT, focused);
     let revenue = app.demo.revenue();
-    let [balances, payout, daily] = Layout::vertical([
-        Constraint::Length(3),
-        Constraint::Length(1),
+    let expanded = inside.height >= 12;
+    let gap = u16::from(expanded);
+    let [_, balances, _, payout, _, daily] = Layout::vertical([
+        Constraint::Length(gap),
+        Constraint::Length(if expanded { 5 } else { 3 }),
+        Constraint::Length(gap),
+        Constraint::Length(1 + gap),
+        Constraint::Length(gap),
         Constraint::Min(0),
     ])
     .areas(inside);
-    value_rows(
-        frame,
-        balances,
-        &[
-            ("Confirmed", amount(revenue.confirmed_balance)),
-            ("Unconfirmed", amount(revenue.unconfirmed_total())),
-            ("Threshold", amount(revenue.payout_threshold)),
-        ],
-    );
+    let mut fields = vec![
+        ("Confirmed", amount(revenue.confirmed_balance)),
+        ("Unconfirmed", amount(revenue.unconfirmed_total())),
+    ];
+    if expanded {
+        fields.extend([
+            (
+                "  Collective",
+                amount(revenue.unconfirmed(Mode::Collective)),
+            ),
+            ("  Solo", amount(revenue.unconfirmed(Mode::Solo))),
+        ]);
+    }
+    fields.push(("Threshold", amount(revenue.payout_threshold)));
+    value_rows(frame, balances, &fields);
     let progress = revenue.payout();
     let display = percent(progress);
     let width = u16::try_from(display.len()).unwrap_or(u16::MAX);
+    let payout = payout.inner(Margin::new(1, 0));
+    let [legend, track] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(payout);
     let [label, meter, result] = Layout::horizontal([
-        Constraint::Length(10),
+        Constraint::Length(if expanded { 16 } else { 10 }),
         Constraint::Min(0),
         Constraint::Length(width.saturating_add(1)),
     ])
-    .areas(payout.inner(Margin::new(1, 0)));
-    text(frame, label, "Payout", MUTED);
+    .areas(legend);
+    text(
+        frame,
+        label,
+        if expanded {
+            "Payout progress"
+        } else {
+            "Payout"
+        },
+        MUTED,
+    );
     if let Some(progress) = progress {
         frame.render_widget(
             Gauge::default()
                 .ratio(progress.min(1_000) as f64 / 1_000.0)
                 .gauge_style(Style::default().fg(ORANGE).bg(CHROME))
                 .label(""),
-            meter,
+            if expanded { track } else { meter },
         );
     }
     frame.render_widget(
@@ -496,6 +550,11 @@ fn value_rows(frame: &mut Frame<'_>, area: Rect, values: &[(&str, String)]) {
     let [names, numbers] =
         Layout::horizontal([Constraint::Percentage(46), Constraint::Percentage(54)]).areas(area);
     for (row, (label, value)) in (0..area.height).zip(values) {
+        stripe(
+            frame,
+            Rect::new(area.x, area.y + row, area.width, 1),
+            usize::from(row),
+        );
         text(
             frame,
             Rect::new(names.x, names.y + row, names.width, 1),
@@ -578,6 +637,7 @@ pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
     for (offset, index) in shown.clone().enumerate() {
         let worker_name = names[index];
         let row = Rect::new(body.x, body.y + offset as u16, body.width, 1);
+        stripe(frame, row, index);
         if selected == Some(index) {
             frame.render_widget(Block::default().style(Style::default().bg(SELECTED)), row);
             if focused {

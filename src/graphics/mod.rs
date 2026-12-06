@@ -1,3 +1,4 @@
+mod headline;
 #[cfg(unix)]
 mod probe;
 mod raster;
@@ -11,7 +12,10 @@ use std::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use crossterm::{cursor::MoveTo, event::KeyEvent, queue, terminal::window_size};
 
-use crate::ui::charts::{CellStyle, Plot};
+use crate::ui::{
+    Headline,
+    charts::{CellStyle, Plot},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CellPixels {
@@ -34,6 +38,8 @@ pub(crate) struct Graphics {
     number: u32,
     active: Option<(Plot, CellPixels)>,
     may_have_image: bool,
+    text_scaling: bool,
+    headline: Option<Headline>,
     pub(crate) cell_style: CellStyle,
 }
 
@@ -47,6 +53,8 @@ impl Graphics {
             number: std::process::id() | 0x4000_0000,
             active: None,
             may_have_image: false,
+            text_scaling: false,
+            headline: None,
             cell_style: if choice == "ascii" {
                 CellStyle::Ascii
             } else {
@@ -63,9 +71,31 @@ impl Graphics {
             let reply = probe::query(graphics.number);
             graphics.pixels = reply.pixels.or_else(CellPixels::from_tty);
             graphics.supported = reply.supported && graphics.pixels.is_some();
+            graphics.text_scaling = reply.text_scaling;
             keys = reply.keys;
         }
         (graphics, keys)
+    }
+
+    pub(crate) fn restore_headline(&mut self) -> io::Result<()> {
+        if let Some(previous) = self.headline.take() {
+            headline::paint(&mut io::stdout().lock(), &previous, false)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn show_headline(&mut self, headline: Option<Headline>) -> io::Result<()> {
+        if self.text_scaling {
+            if let Some(headline) = headline {
+                headline::paint(&mut io::stdout().lock(), &headline, true)?;
+                self.headline = Some(headline);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn discard_headline(&mut self) -> bool {
+        self.headline.take().is_some()
     }
 
     pub(crate) fn sync(&mut self, plot: Option<Plot>) {

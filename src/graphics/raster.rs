@@ -24,8 +24,8 @@ pub(super) fn encode(plot: &Plot, width: u16, height: u16) -> io::Result<Vec<u8>
             image.blend(x, y, GRID, 1.0);
         }
     }
-    for fraction in 1..=3 {
-        let x = image.width * fraction / 4;
+    for ts in plot.time_grid() {
+        let x = plot.x_at(ts, width);
         for y in 0..image.height {
             image.blend(x, y, GRID, 0.75);
         }

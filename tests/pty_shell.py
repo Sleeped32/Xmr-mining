@@ -81,7 +81,11 @@ class ShellTest(unittest.TestCase):
         self.fail(f"{text!r} did not appear in {CONTROL.sub(b'', self.pending).decode(errors='replace')!r}")
 
     def assert_restored(self, exit_code: int) -> None:
-        self.assertEqual(self.child.wait(timeout=4), exit_code)
+        deadline = time.monotonic() + 4
+        while self.child.poll() is None and time.monotonic() < deadline:
+            # A child can block writing its last frame or cleanup while the PTY is full.
+            self.read_ready(0.05)
+        self.assertEqual(self.child.wait(timeout=0), exit_code)
         while self.read_ready(0):
             pass
         self.assertEqual(termios.tcgetattr(self.slave), self.initial)
@@ -111,6 +115,7 @@ class ShellTest(unittest.TestCase):
     def test_captured_chart_with_units_and_an_inspectable_point(self) -> None:
         self.wait_for("16 kH/s")
         self.assertNotIn(b"\x1b_Ga=T", self.output)
+        self.assertNotIn(b"\x1b]66;s=2;10.08", self.output)
         if TEST_GRAPHICS == "auto":
             self.assertIn(b",a=q,", self.output)
         else:
