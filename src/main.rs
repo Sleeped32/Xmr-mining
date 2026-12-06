@@ -1,6 +1,7 @@
 mod app;
 mod data;
 mod event;
+mod graphics;
 mod terminal;
 mod ui;
 
@@ -24,20 +25,25 @@ fn run() -> io::Result<u8> {
     let demo = data::Demo::load().map_err(io::Error::other)?;
     let events = Events::new()?;
     terminal::with_terminal(|terminal| {
+        let (mut graphics, mut startup_keys) = graphics::Graphics::start();
         events.subscribe()?;
         let mut app = App::new(demo);
         let mut profile = Profile::BelowMinimum;
         loop {
+            let mut plot = None;
             terminal.draw(|frame| {
                 profile = Profile::from_size(frame.area().width, frame.area().height);
-                ui::render(frame, &app, profile);
+                plot = ui::render(frame, &app, profile, graphics.cell_style);
             })?;
+            graphics.sync(plot);
 
             let mut redraw = false;
             while !redraw {
                 // Consume a bounded burst before drawing so resizes render the newest size.
                 for index in 0..16 {
-                    let input = if index == 0 {
+                    let input = if let Some(key) = startup_keys.pop_front() {
+                        Some(Input::Key(key))
+                    } else if index == 0 {
                         Some(events.next()?)
                     } else {
                         events.pending()?
@@ -50,6 +56,7 @@ fn run() -> io::Result<u8> {
                             Response::Unchanged => {}
                         },
                         Input::Resize(width, height) => {
+                            graphics.clear();
                             profile = Profile::from_size(width, height);
                             redraw = true;
                         }

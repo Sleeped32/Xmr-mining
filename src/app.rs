@@ -1,7 +1,11 @@
+use std::collections::HashMap;
+
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
+pub(crate) use crate::data::Range;
+
 use crate::{
-    data::{Demo, Mode, Worker},
+    data::{Demo, Mode, Sample, Series, Worker},
     ui::layout::Profile,
 };
 
@@ -46,33 +50,10 @@ pub(crate) enum Overlay {
     Wallet,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Range {
-    #[default]
-    Day,
-    Week,
-    Month,
-}
-
-impl Range {
-    pub(crate) const ALL: [Self; 3] = [Self::Day, Self::Week, Self::Month];
-
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Day => "24h",
-            Self::Week => "7d",
-            Self::Month => "30d",
-        }
-    }
-
-    fn step(self, forward: bool) -> Self {
-        match (self, forward) {
-            (Self::Day, true) | (Self::Month, false) => Self::Week,
-            (Self::Week, true) => Self::Month,
-            (Self::Week, false) => Self::Day,
-            _ => self,
-        }
-    }
+#[derive(Debug, PartialEq, Eq, Hash)]
+enum ChartKey {
+    Wallet(Mode, Range),
+    Worker(Mode, Range, String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -94,7 +75,9 @@ pub(crate) struct App {
     workers_focus: Pane,
     worker_history_focus: Pane,
     wallet_ranges: [Range; 2],
-    worker_ranges: [Range; 2],
+    worker_ranges: HashMap<(Mode, String), Range>,
+    empty_worker_ranges: [Range; 2],
+    chart_selection: HashMap<ChartKey, u64>,
 }
 
 impl App {
@@ -111,7 +94,9 @@ impl App {
             workers_focus: Pane::Roster,
             worker_history_focus: Pane::Catalogue,
             wallet_ranges: [Range::default(); 2],
-            worker_ranges: [Range::default(); 2],
+            worker_ranges: HashMap::new(),
+            empty_worker_ranges: [Range::Day; 2],
+            chart_selection: HashMap::new(),
         };
         app.sync_selections();
         app
@@ -218,7 +203,71 @@ impl App {
     }
 
     pub(crate) fn range(&self) -> Range {
-        self.ranges()[self.mode.index()]
+        if self.uses_worker_history() {
+            self.worker_range()
+        } else {
+            self.wallet_ranges[self.mode.index()]
+        }
+    }
+
+    fn worker_range(&self) -> Range {
+        self.selected_history()
+            .and_then(|name| {
+                self.worker_ranges
+                    .get(&(self.mode, name.to_owned()))
+                    .copied()
+            })
+            .unwrap_or(self.empty_worker_ranges[self.mode.index()])
+    }
+
+    fn chart_key(&self, scope: HistoryScope) -> Option<ChartKey> {
+        match scope {
+            HistoryScope::Wallet => Some(ChartKey::Wallet(
+                self.mode,
+                self.wallet_ranges[self.mode.index()],
+            )),
+            HistoryScope::Worker => Some(ChartKey::Worker(
+                self.mode,
+                self.worker_range(),
+                self.selected_history()?.to_owned(),
+            )),
+        }
+    }
+
+    pub(crate) fn chart(&self, scope: HistoryScope) -> (Series<'_>, Option<Sample>) {
+        let series = match scope {
+            HistoryScope::Wallet => self
+                .demo
+                .wallet_chart(self.mode, self.wallet_ranges[self.mode.index()]),
+            HistoryScope::Worker => {
+                self.demo
+                    .worker_chart(self.mode, self.worker_range(), self.selected_history())
+            }
+        };
+        let cursor = self
+            .chart_key(scope)
+            .and_then(|key| self.chart_selection.get(&key).copied());
+        let selected = series.select(cursor);
+        (series, selected)
+    }
+
+    fn move_chart_selection(&mut self, forward: bool) -> Response {
+        let scope = if self.uses_worker_history() {
+            HistoryScope::Worker
+        } else {
+            HistoryScope::Wallet
+        };
+        let Some(key) = self.chart_key(scope) else {
+            return Response::Unchanged;
+        };
+        let (series, selected) = self.chart(scope);
+        let next = selected.and_then(|sample| series.adjacent(sample.ts, forward));
+        if let Some(sample) = next {
+            self.chart_selection.insert(key, sample.ts);
+            Response::Redraw
+        } else {
+            Response::Unchanged
+        }
     }
 
     pub(crate) fn inspector_overlay(&self, profile: Profile) -> bool {
@@ -260,6 +309,9 @@ impl App {
             KeyCode::Char('3') => self.switch(Route::History),
             KeyCode::Tab | KeyCode::BackTab => self.toggle_focus(),
             KeyCode::Enter => self.enter(),
+            KeyCode::Left | KeyCode::Right if self.focus() == Pane::Chart => {
+                self.move_chart_selection(code == KeyCode::Right)
+            }
             KeyCode::Up | KeyCode::Down => self.move_selection(code == KeyCode::Down),
             KeyCode::Char('h') if matches!(self.focus(), Pane::Roster | Pane::Inspector) => {
                 self.open_worker_history()
@@ -269,6 +321,10 @@ impl App {
                     self.demo.next();
                 } else {
                     self.demo.reset();
+                }
+                if !self.demo.replaying() {
+                    self.chart_selection
+                        .retain(|key, _| matches!(key, ChartKey::Wallet(..)));
                 }
                 self.sync_selections();
                 Response::Redraw
@@ -310,7 +366,11 @@ impl App {
                 }
                 let index = self.mode.index();
                 if self.uses_worker_history() {
-                    self.worker_ranges[index] = next;
+                    if let Some(name) = self.selected_history().map(str::to_owned) {
+                        self.worker_ranges.insert((self.mode, name), next);
+                    } else {
+                        self.empty_worker_ranges[index] = next;
+                    }
                 } else {
                     self.wallet_ranges[index] = next;
                 }
@@ -371,14 +431,6 @@ impl App {
 
     fn uses_worker_history(&self) -> bool {
         self.route == Route::History && self.history_scope == HistoryScope::Worker
-    }
-
-    fn ranges(&self) -> &[Range; 2] {
-        if self.uses_worker_history() {
-            &self.worker_ranges
-        } else {
-            &self.wallet_ranges
-        }
     }
 }
 
@@ -497,6 +549,25 @@ mod tests {
         key(&mut app, KeyCode::Char('d'));
         assert_eq!(app.selected_history(), Some("worker-02"));
         assert_eq!(app.selected_worker().unwrap().name, "worker-02");
+    }
+
+    #[test]
+    fn wallet_cursor_moves_over_captured_values_and_is_shared_across_routes() {
+        let mut app = App::default();
+        let last = app.chart(HistoryScope::Wallet).1.unwrap();
+        assert_eq!(last.rate, Some(5_368));
+        key(&mut app, KeyCode::Tab);
+        assert_eq!(key(&mut app, KeyCode::Left), Response::Redraw);
+        let picked = app.chart(HistoryScope::Wallet).1.unwrap();
+        assert_eq!(picked.rate, Some(5_698));
+        assert_eq!(last.ts - picked.ts, 30_000);
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.route, Route::History);
+        assert_eq!(app.chart(HistoryScope::Wallet).1, Some(picked));
+        key(&mut app, KeyCode::Char(']'));
+        assert_ne!(app.chart(HistoryScope::Wallet).1, Some(picked));
+        key(&mut app, KeyCode::Char('['));
+        assert_eq!(app.chart(HistoryScope::Wallet).1, Some(picked));
     }
 
     #[test]

@@ -8,6 +8,10 @@ This reference uses the supplied `api.md` request examples and annotations as it
 
 The user requested a fresh request for demo data. On 2026-12-06 at 05:55:15 UTC, the capture used the supplied wallet for `GET /wallet/{address}/stats?workers=true&chart=false` and received HTTP 200. The [embedded fixture](src/data/fixtures/hashvault-wallet.json) keeps the displayed values and worker flags from that response. Its names are fixture-local aliases. The raw response and address stay outside the repository. The fixture is a single snapshot, and the app reads it offline. The worker replay is simulated and labelled in the UI.
 
+## M04 chart capture
+
+On 2026-12-06 at 06:12 UTC the three chart queries below returned HTTP 200 for the supplied wallet. The [embedded chart fixture](src/data/fixtures/hashvault-charts.json) contains the per-range samples as `[ts, ch, sh]` and the capture timestamp. The app loads those samples offline. Overview labels the wallet summary and chart with their respective capture times.
+
 ## Wallet statistics requests
 
 Use the base URL `https://api.hashvault.pro/v3/monero` and the path `GET /wallet/{address}/stats`. The wallet address is a path parameter. These are the exact query combinations in the supplied notes.
@@ -17,9 +21,9 @@ Use the base URL `https://api.hashvault.pro/v3/monero` and the path `GET /wallet
 | `?chart=false` | Wallet `collective`, `solo`, `revenue`, and `banned`. | Request 1 response. |
 | `?workers=true&chart=false` | Wallet data plus `collectiveWorkers` and `soloWorkers`. | Request 2 response. |
 | `?workers=true&poolType=false` | Wallet and worker data plus a daily `chart`. | Request 3 response excerpt. |
-| `?poolType=false` | Wallet data plus a daily `chart`. | “Extra” request description. |
-| `?poolType=false&period=weekly` | Weekly chart request. | “Extra” URL only. |
-| `?poolType=false&period=monthly` | Monthly chart request. | “Extra” URL only. |
+| `?poolType=false` | Wallet data plus a daily `chart`. | M04 returned 2,880 points at 30-second spacing. |
+| `?poolType=false&period=weekly` | Weekly chart request. | M04 returned 1,009 points at 10-minute spacing. |
+| `?poolType=false&period=monthly` | Monthly chart request. | M04 returned 1,441 points at 30-minute spacing. |
 
 `workers=true` includes worker arrays and `chart=false` suppresses the chart in the observed calls. Requests for charts use `poolType=false`. Its independent semantics and other values are unverified. The notes cover daily requests without `period` and the listed weekly and monthly variants. Other parameter combinations, response rules for errors, and rate limits are unverified.
 
@@ -109,7 +113,7 @@ This shortened Request 2 revenue example preserves the container shapes and the 
 
 ## Historical hashrate
 
-`chart` is a wallet-level array. In the one daily entry, `ts` is an integer timestamp consistent with Unix milliseconds, `ch` is collective hashrate, and `sh` is solo hashrate. Both rates are integer values consistent with the wallet's H/s scale. The entry from Request 3 is `{"ts":1796529690000,"ch":9867,"sh":0}`. Point spacing, order, gaps, request limits, and the weekly and monthly payloads are unverified in the supplied source.
+`chart` is a wallet-level array. The M04 responses use Unix milliseconds for `ts`, collective H/s for `ch`, and solo H/s for `sh`. The daily response returned points in descending order. The weekly and monthly responses used ascending order. Each had the uniform spacing listed above. The demo sorts a copy for plotting and preserves zero values. Production cadence, gap behaviour, and request limits remain open.
 
 Label this data as wallet API history. Charts built from samples taken by the application have their own scope and time range.
 

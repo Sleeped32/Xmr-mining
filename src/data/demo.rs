@@ -1,6 +1,6 @@
 use serde::Deserialize;
 
-use super::{Mode, Revenue, Stats, Worker};
+use super::{Mode, Range, Revenue, Series, Stats, Worker, history::WalletCharts};
 
 const STALE_AFTER_MS: u64 = 60_000;
 const STEP_MS: u64 = 30_000;
@@ -159,6 +159,7 @@ impl Scene {
 
 pub(crate) struct Demo {
     capture: Capture,
+    wallet_charts: WalletCharts,
     now_ms: u64,
     scene: Scene,
     rosters: [Roster; 2],
@@ -170,6 +171,7 @@ impl Demo {
         let capture = serde_json::from_str(FIXTURE)?;
         let mut demo = Self {
             capture,
+            wallet_charts: WalletCharts::load()?,
             now_ms: 0,
             scene: Scene::Capture,
             rosters: std::array::from_fn(|_| Roster::default()),
@@ -239,6 +241,24 @@ impl Demo {
         }
         roster.apply(Some(rows), self.now_ms);
         self.rosters[Mode::Solo.index()].apply(self.capture.roster(Mode::Solo), self.now_ms);
+    }
+
+    pub(crate) fn wallet_chart(&self, mode: Mode, range: Range) -> Series<'_> {
+        self.wallet_charts.series(mode, range)
+    }
+
+    pub(crate) fn chart_capture_label(&self) -> &str {
+        &self.wallet_charts.capture_label
+    }
+
+    pub(crate) fn worker_chart(&self, mode: Mode, range: Range, name: Option<&str>) -> Series<'_> {
+        let record = name.and_then(|name| {
+            self.roster(mode)
+                .records
+                .iter()
+                .find(|row| row.name == name)
+        });
+        Series::worker(record, self.now_ms, range, STEP_MS)
     }
 
     pub(crate) fn roster(&self, mode: Mode) -> &Roster {

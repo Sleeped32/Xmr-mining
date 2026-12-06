@@ -1,10 +1,13 @@
 mod demo;
+mod history;
+
+pub(crate) use history::{Range, Sample, Series, utc};
 
 pub(crate) use demo::{Demo, RosterState};
 
 use serde::Deserialize;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Mode {
     #[default]
     Collective,

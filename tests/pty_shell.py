@@ -15,6 +15,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.getenv("HASHVAULT_TUI_BINARY", ROOT / "target/debug/hashvault-tui"))
+TEST_GRAPHICS = os.getenv("HASHVAULT_TEST_GRAPHICS", "cell")
 CONTROL = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
@@ -38,7 +39,7 @@ class ShellTest(unittest.TestCase):
             stdin=self.slave,
             stdout=self.slave,
             stderr=self.slave,
-            env={**os.environ, "TERM": "xterm-kitty"},
+            env={**os.environ, "TERM": "xterm-kitty", "HASHVAULT_TUI_GRAPHICS": TEST_GRAPHICS},
             preexec_fn=attach_terminal,
         )
         self.addCleanup(self.stop)
@@ -99,6 +100,18 @@ class ShellTest(unittest.TestCase):
         self.wait_for("worker-01")
         os.write(self.master, b"d")
         self.wait_for("Reported offline")
+        os.write(self.master, b"q")
+        self.assert_restored(0)
+
+    def test_captured_chart_with_units_and_an_inspectable_point(self) -> None:
+        self.wait_for("16 kH/s")
+        self.assertNotIn(b"\x1b_Ga=T", self.output)
+        if TEST_GRAPHICS == "auto":
+            self.assertIn(b",a=q,", self.output)
+        else:
+            self.assertNotIn(b"\x1b_G", self.output)
+        os.write(self.master, b"\t")
+        self.wait_for("Sample")
         os.write(self.master, b"q")
         self.assert_restored(0)
 

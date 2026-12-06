@@ -28,3 +28,7 @@ The revised mockups demonstrate two-row Kitty text and one antialiased chart pla
 ## M02 shell
 
 M02 redraws on input that changes state and on resize. The event loop batches up to 16 inputs before repainting and checks termination signals while idle. The shell has no periodic frame refresh. Kitty screenshots and PTY transition tests validate the terminal behaviour. Application resource benchmarks remain scheduled for M07.
+
+## M04 chart rendering
+
+The cell and Kitty paths reduce the series into time buckets sized to the plot, retaining extrema and gaps. The Kitty adapter caps the raster at one million pixels, keeps a single app-owned image, and reuses equal plot input and cell geometry. Cursor changes currently regenerate the raster. The M04 checks exercise placements and cleanup through range changes, overlays, resize, and quit. Quantitative resource measurements and cursor redraw profiling remain scheduled for M07.

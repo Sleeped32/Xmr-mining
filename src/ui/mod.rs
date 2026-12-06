@@ -1,3 +1,4 @@
+pub(crate) mod charts;
 pub(crate) mod layout;
 mod panels;
 mod theme;
@@ -11,10 +12,16 @@ use ratatui::{
 };
 
 use crate::app::{App, HistoryScope, Overlay, Pane, Range, Route};
+use charts::{CellStyle, Plot};
 use layout::Profile;
 use theme::*;
 
-pub(crate) fn render(frame: &mut Frame<'_>, app: &App, profile: Profile) {
+pub(crate) fn render(
+    frame: &mut Frame<'_>,
+    app: &App,
+    profile: Profile,
+    cell_style: CellStyle,
+) -> Option<Plot> {
     let area = frame.area();
     frame.render_widget(
         Block::default().style(Style::default().bg(INK).fg(TEXT)),
@@ -22,7 +29,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, app: &App, profile: Profile) {
     );
     if profile == Profile::BelowMinimum {
         below_minimum(frame, area, app.route);
-        return;
+        return None;
     }
 
     let [header, body, footer] = Layout::vertical([
@@ -37,11 +44,14 @@ pub(crate) fn render(frame: &mut Frame<'_>, app: &App, profile: Profile) {
         0,
     ));
     let modal = app.overlay.is_some() || app.inspector_overlay(profile);
-    match app.route {
-        Route::Overview => overview(frame, body, app, profile),
-        Route::Workers => workers(frame, body, app, profile, modal),
-        Route::History => history(frame, body, app, profile),
-    }
+    let plot = match app.route {
+        Route::Overview => overview(frame, body, app, profile, cell_style),
+        Route::Workers => {
+            workers(frame, body, app, profile, modal);
+            None
+        }
+        Route::History => history(frame, body, app, profile, cell_style),
+    };
     footer_bar(frame, footer, app, profile);
     if let Some(overlay) = app.overlay {
         overlay_body(frame, area, app, overlay);
@@ -50,6 +60,7 @@ pub(crate) fn render(frame: &mut Frame<'_>, app: &App, profile: Profile) {
         frame.render_widget(Clear, region);
         panels::inspector(frame, region, app, true);
     }
+    if modal { None } else { plot }
 }
 
 fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
@@ -99,12 +110,12 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
     rule(frame, divider);
     let [wallet, mode] = Layout::horizontal([Constraint::Min(0), Constraint::Length(21)])
         .areas(context.inner(Margin::new(2, 0)));
-    text(
-        frame,
-        wallet,
-        format!("Wallet demo · {}", app.demo.scene_label()),
-        MUTED,
-    );
+    let context = if nav.width < 104 && !app.demo.replaying() {
+        format!("Wallet · {}", app.demo.capture_label())
+    } else {
+        format!("Wallet demo · {}", app.demo.scene_label())
+    };
+    text(frame, wallet, context, MUTED);
     frame.render_widget(
         Paragraph::new(format!("[m] {}", app.mode.title()))
             .style(Style::default().fg(MUTED))
@@ -113,7 +124,13 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
     );
 }
 
-fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
+fn overview(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    profile: Profile,
+    cell_style: CellStyle,
+) -> Option<Plot> {
     let chart_focused = app.focus() == Pane::Chart && app.overlay.is_none();
     let roster_focused = app.focus() == Pane::Roster && app.overlay.is_none();
     let stats = app.demo.stats(app.mode);
@@ -141,12 +158,21 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
             MUTED,
         );
         text(frame, fleet, panels::fleet(app), MUTED);
-        render_chart(frame, plot, app, HistoryScope::Wallet, chart_focused);
+        let rendered = render_chart(
+            frame,
+            plot,
+            app,
+            HistoryScope::Wallet,
+            chart_focused,
+            true,
+            cell_style,
+        );
         text(
             frame,
             strip.inner(Margin::new(1, 0)),
             if chart_focused {
-                "Wallet chart not captured   w Wallet".to_owned()
+                sample_label(app.chart(HistoryScope::Wallet).1, HistoryScope::Wallet)
+                    .unwrap_or_else(|| "No wallet samples".to_owned())
             } else {
                 format!(
                     "Confirmed {} XMR   w Wallet",
@@ -156,7 +182,7 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
             MUTED,
         );
         panels::roster(frame, roster, app, roster_focused);
-        return;
+        return rendered;
     }
 
     let is_wide = profile == Profile::Wide;
@@ -214,7 +240,15 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     ])
     .spacing(1)
     .areas(mid);
-    render_chart(frame, plot, app, HistoryScope::Wallet, chart_focused);
+    let rendered = render_chart(
+        frame,
+        plot,
+        app,
+        HistoryScope::Wallet,
+        chart_focused,
+        false,
+        cell_style,
+    );
     if is_wide && rail.height >= 12 {
         let counters_height = if rail.height >= 14 { 7 } else { 5 };
         let [wallet, counters] =
@@ -227,6 +261,7 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
         panels::wallet(frame, rail, app, false);
     }
     panels::roster(frame, roster, app, roster_focused);
+    rendered
 }
 
 fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal: bool) {
@@ -261,7 +296,13 @@ fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal
     }
 }
 
-fn history(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
+fn history(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    profile: Profile,
+    cell_style: CellStyle,
+) -> Option<Plot> {
     let [scope, _, body] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(1),
@@ -297,8 +338,15 @@ fn history(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     );
     let plot_focus = app.focus() == Pane::Chart && app.overlay.is_none();
     if !is_worker {
-        render_chart(frame, body, app, HistoryScope::Wallet, plot_focus);
-        return;
+        return render_chart(
+            frame,
+            body,
+            app,
+            HistoryScope::Wallet,
+            plot_focus,
+            false,
+            cell_style,
+        );
     }
 
     let [catalogue, plot] = if profile == Profile::Wide {
@@ -316,16 +364,48 @@ fn history(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
         app,
         app.focus() == Pane::Catalogue && app.overlay.is_none(),
     );
-    render_chart(frame, plot, app, HistoryScope::Worker, plot_focus);
+    render_chart(
+        frame,
+        plot,
+        app,
+        HistoryScope::Worker,
+        plot_focus,
+        false,
+        cell_style,
+    )
 }
 
-fn render_chart(frame: &mut Frame<'_>, area: Rect, app: &App, scope: HistoryScope, focused: bool) {
+fn render_chart(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    scope: HistoryScope,
+    focused: bool,
+    separate_readout: bool,
+    cell_style: CellStyle,
+) -> Option<Plot> {
+    let (series, sample) = app.chart(scope);
     let (title, source, accent) = match scope {
-        HistoryScope::Wallet => ("Wallet hashrate history", "Wallet · UTC", ORANGE),
-        HistoryScope::Worker => ("Recorded worker hashrate", "Local demo samples · UTC", CYAN),
+        HistoryScope::Wallet => (
+            "Wallet hashrate history",
+            format!("HashVault · {}", app.demo.chart_capture_label()),
+            ORANGE,
+        ),
+        HistoryScope::Worker => (
+            "Recorded worker hashrate",
+            worker_chart_source(&series),
+            CYAN,
+        ),
     };
     let inside = panel(frame, area, title, accent, focused);
-    let [bar, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inside);
+    let readout_rows =
+        u16::from(focused && !separate_readout && inside.height >= 5 && sample.is_some());
+    let [bar, body, readout] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(0),
+        Constraint::Length(readout_rows),
+    ])
+    .areas(inside);
     let [source_row, range_row] = Layout::horizontal([Constraint::Min(0), Constraint::Length(19)])
         .areas(bar.inner(Margin::new(1, 0)));
     text(frame, source_row, source, MUTED);
@@ -341,17 +421,64 @@ fn render_chart(frame: &mut Frame<'_>, area: Rect, app: &App, scope: HistoryScop
         range_row,
     );
 
-    if scope == HistoryScope::Worker {
-        panels::recorded_sample(frame, body, app);
-    } else {
-        let message = layout::centered(body, body.width, 1);
-        frame.render_widget(
-            Paragraph::new("Wallet chart not captured")
-                .style(Style::default().fg(MUTED))
-                .alignment(Alignment::Center),
-            message,
-        );
+    if readout_rows != 0 {
+        if let Some(label) = sample_label(sample, scope) {
+            text(frame, readout.inner(Margin::new(1, 0)), label, TEXT);
+        }
     }
+    let cursor = if focused { sample } else { None };
+    let plot = charts::draw(
+        frame,
+        body.inner(Margin::new(1, 0)),
+        &series,
+        app.range(),
+        cursor,
+        scope == HistoryScope::Worker,
+        cell_style,
+    );
+    if plot.is_none() {
+        let message = if scope == HistoryScope::Worker && series.points.is_empty() {
+            "No local history yet"
+        } else {
+            "No samples in this range"
+        };
+        text(frame, layout::centered(body, body.width, 1), message, MUTED);
+    }
+    plot
+}
+
+fn worker_chart_source(series: &crate::data::Series<'_>) -> String {
+    use crate::data::utc;
+
+    let mut rates = series.visible().iter().filter(|point| point.rate.is_some());
+    let Some(first) = rates.next() else {
+        return "Local replay · UTC".into();
+    };
+    let Some(last) = rates.next_back() else {
+        return format!("Local replay · 1 rate · {}", utc(first.ts, "%H:%M:%S UTC"));
+    };
+    let count = 2 + rates.count();
+    format!(
+        "Local · {count} rates · {}–{} UTC",
+        utc(first.ts, "%H:%M"),
+        utc(last.ts, "%H:%M")
+    )
+}
+
+fn sample_label(sample: Option<crate::data::Sample>, scope: HistoryScope) -> Option<String> {
+    sample.and_then(|point| {
+        let status = match (scope, point.offline) {
+            (HistoryScope::Wallet, _) => "",
+            (HistoryScope::Worker, Some(true)) => "  Offline",
+            (HistoryScope::Worker, Some(false)) => "  Online",
+            (HistoryScope::Worker, None) => "  Unknown",
+        };
+        Some(format!(
+            "{}  {}{status}",
+            crate::data::utc(point.ts, "%d %b %H:%M:%S UTC"),
+            charts::rate_label(u128::from(point.rate?))
+        ))
+    })
 }
 
 fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) {
@@ -368,7 +495,8 @@ fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) 
                     "Tab / Shift+Tab    Change pane",
                     "Enter    Open the focused view or inspector",
                     "m    Switch mining mode    v    History scope",
-                    "[ / ]    Chart range    w    Wallet",
+                    "[ / ]    Chart range    ← / →    Inspect samples",
+                    "w    Wallet",
                     "↑ / ↓    Select row    h    Worker history",
                     "d    Next demo step    r    Reset API capture",
                     "Esc    Close or go back    q / Ctrl+C    Quit",
@@ -414,6 +542,7 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
             (Route::Overview, Pane::Chart) => &[
                 "Tab Workers",
                 "Enter History",
+                "←→ Sample",
                 "q Quit",
                 "[ ] Range",
                 "w Wallet",
@@ -448,6 +577,7 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
             ],
             (Route::History, _) if app.history_scope == HistoryScope::Worker => &[
                 "Tab Catalogue",
+                "←→ Sample",
                 "q Quit",
                 "[ ] Range",
                 "v Scope",
@@ -455,6 +585,7 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
                 "Esc Back",
             ],
             (Route::History, _) => &[
+                "←→ Sample",
                 "[ ] Range",
                 "v Scope",
                 "q Quit",
@@ -563,7 +694,14 @@ mod tests {
     fn render_text(app: &App, width: u16, height: u16) -> String {
         let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
         terminal
-            .draw(|frame| render(frame, app, Profile::from_size(width, height)))
+            .draw(|frame| {
+                render(
+                    frame,
+                    app,
+                    Profile::from_size(width, height),
+                    CellStyle::Braille,
+                );
+            })
             .unwrap();
         terminal
             .backend()
@@ -589,6 +727,27 @@ mod tests {
         let restored = render_text(&app, 64, 20);
         assert!(restored.contains("Focus") && restored.contains("Tab Workers"));
         assert!(restored.contains("Enter History") && restored.contains("q Quit"));
+        assert!(restored.contains("Wallet · 06 Dec 05:55 UTC"));
+        assert!(restored.contains("HashVault · 06 Dec 06:12 UTC"));
+    }
+
+    #[test]
+    fn worker_readout_marks_unknown_provider_state() {
+        let sample = Some(crate::data::Sample {
+            ts: 0,
+            rate: Some(0),
+            offline: None,
+        });
+        assert!(
+            sample_label(sample, HistoryScope::Worker)
+                .unwrap()
+                .ends_with("  Unknown")
+        );
+        assert!(
+            sample_label(sample, HistoryScope::Wallet)
+                .unwrap()
+                .ends_with("  0 kH/s")
+        );
     }
 
     #[test]

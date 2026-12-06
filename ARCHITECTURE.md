@@ -1,6 +1,6 @@
 # HashVaultTUI architecture
 
-M03 populates the M02 shell from an embedded wallet capture and a deterministic replay. The [design](UI-DESIGN.md) controls the screen structure, input, and presentation.
+The offline shell reads an embedded wallet snapshot and three wallet chart captures. A deterministic replay supplies worker observations. The [design](UI-DESIGN.md) controls the screen structure, input, and presentation.
 
 ## Ownership and data flow
 
@@ -19,6 +19,7 @@ terminal events + demo clock  →  application updates  →  screen view model
 | `app.rs` | Own route, focus, modal, mining mode, filters, selection, range, and scroll state. Apply typed actions before computing a view model. | Minimal state in M02, data in M03, full interactions in M05 |
 | `ui/` | Own profile breakpoints, width budgets, theme, widgets, and views. Render a read-only view model into a frame. Keep cell chart display separate from chart model and renderer capabilities. | Shell in M02, panels in M03, charts in M04 |
 | `data/` | Own UI-facing domain data and deterministic scenarios. Own timestamps, units, and absence semantics independent of widget types. | M03 fixture data, chart series in M04 |
+| `graphics/` | Probe Kitty capability and cell size, rasterise the chart plot, and manage the app's image. | M04 |
 
 Keep view models ephemeral and calculate display values at the derivation boundary before drawing. Widgets may own ephemeral Ratatui scroll state when necessary, but the selected item is app state. Introduce modules and types when the owning milestone uses them.
 
@@ -39,14 +40,14 @@ These are proposed model shapes and units for demo data. Rust identifiers can fo
 
 The initial demo loads the [anonymised HashVault snapshot](src/data/fixtures/hashvault-wallet.json). A manual 30-second replay step simulates an offline flag with a nonzero rate, a failed refresh, omission, a complete empty response, reappearance, a separate cold-start roster, and a dense long-name fleet. The replay distinguishes an explicit failure from the 60-second age threshold and steps a virtual clock rather than a wall-clock poller. The recorded catalogue appends an observation on each complete response for workers it contains. The cold-start scene has its own empty roster and preserves the playback archive. Resetting the replay starts again from the capture.
 
-Current-roster and archive selection are independent and keyed by fixture worker alias per mode. The UI presents the latest recorded observation per worker. Time-series drawing and cursor selection follow in M04.
+Current-roster and archive selection are independent and keyed by fixture worker alias per mode. Wallet plots use the embedded `stats` chart responses and retain separate cursors per mode and range. Their time window includes every provider bucket and leaves the tail blank up to capture time. Worker plots use that worker's recorded observations and retain their own range and cursor. Both plot elapsed time and preserve gaps and true zeroes. See the [capture evidence](HASHVAULT-API.md#m04-chart-capture).
 
 ## Kitty rendering
 
 - M02 uses Ratatui 0.29.0 and Crossterm 0.28.1 for text rendering and terminal events. Use Ratatui's buffer model for the whole ordinary UI, with chart labels, status and selection kept in the frame. Resolve dependencies and terminal modes in M02. The planned input uses ordinary keys with no enhanced keyboard protocol requirement. [Ratatui rendering and buffers](https://ratatui.rs/concepts/rendering/under-the-hood/)
 - M02 reserves two-row headline rectangles and renders ordinary bold text. With populated headline values, evaluate Kitty text sizing as a small presentation layer by probing it under exclusive terminal I/O and testing invalidation when neighbouring cells redraw, the route changes or the viewport resizes. Keep measurement, alignment and regular text independent of the protocol. [Kitty text sizing protocol](https://sw.kovidgoyal.net/kitty/text-sizing-protocol/)
-- M04 builds a fully functional text/Unicode cell chart, including an ASCII line and marker fallback. The enhanced Kitty path uses one bounded image placement in the plot rectangle for the antialiased trace, fill and plot grid. Keep axis labels, controls and the exact point readout as text cells. Size the value gutter using the full numeric label and unit. Feed the cell and Kitty chart paths the same positions for labelled ticks and samples. Both paths use the same chart model, sample selection and gap rules. A dedicated M04 spike should validate ratatui-image or a minimal placement adapter before finalising the integration. [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), [ratatui-image documentation](https://docs.rs/ratatui-image/latest/ratatui_image/)
-- Probe graphics capability and cell pixel dimensions with a bounded wait under exclusive terminal I/O. Clear only app-owned placements on resize, route changes, overlays, errors and exit. Use the cell plot when capabilities are absent or when graphics fail. Cache a plot by data revision, time range, geometry and theme. Keep point inspection independent of raster re-uploads where practical. Validate these paths and resource use during M04/M07.
+- The shared plot input drives a Braille or ASCII cell chart and, in Kitty, a bounded PNG containing the antialiased trace, fill, and grid. Axis labels, range controls, and the exact sample readout are text cells. The complete cell plot is present beneath the image. [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/)
+- The adapter probes with exclusive terminal I/O before subscribing to input events. It uses a bounded timeout and retains startup keys gathered during the probe. It tracks one image by its app-owned number and clears it before replacement or resize, when an overlay covers the plot, on a route without a plot, and on exit. Equal plot data and geometry reuse the placement. Moving the sample cursor changes the plot and refreshes the image. Profiling belongs to M07.
 
 ## Future data boundary
 

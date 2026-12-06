@@ -12,7 +12,7 @@ use crate::{
     data::{Mode, RosterState, Worker},
 };
 
-use super::{line_items, panel, text, theme::*};
+use super::{panel, text, theme::*};
 
 pub(super) fn rate(raw: Option<u64>) -> String {
     match raw {
@@ -87,16 +87,6 @@ fn last_share(worker: &Worker, now_ms: u64) -> String {
     } else {
         age(worker.stats.last_share, now_ms)
     }
-}
-
-fn utc_time(timestamp: u64) -> String {
-    let seconds = timestamp / 1_000 % 86_400;
-    format!(
-        "{:02}:{:02}:{:02} UTC",
-        seconds / 3_600,
-        seconds / 60 % 60,
-        seconds % 60
-    )
 }
 
 fn worker_color(worker: &Worker) -> Color {
@@ -540,47 +530,6 @@ pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
         );
         text(frame, state, label, color);
     }
-}
-
-pub(super) fn recorded_sample(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let roster = app.demo.roster(app.mode);
-    let record = roster
-        .records
-        .iter()
-        .find(|record| Some(record.name.as_str()) == app.selected_history());
-    let Some((record, last)) =
-        record.and_then(|record| record.observations.last().map(|last| (record, last)))
-    else {
-        let message = layout_center(area);
-        text(frame, message, "No local history yet", MUTED);
-        return;
-    };
-    line_items(
-        frame,
-        layout_center(area),
-        &[
-            &record.name,
-            &format!(
-                "Last sample {}  {}  {}",
-                utc_time(last.at_ms),
-                rate(last.worker.stats.rate),
-                last.worker.state()
-            ),
-            &format!(
-                "{} demo {}",
-                record.observations.len(),
-                if record.observations.len() == 1 {
-                    "sample"
-                } else {
-                    "samples"
-                }
-            ),
-        ],
-    );
-}
-
-fn layout_center(area: Rect) -> Rect {
-    super::layout::centered(area, area.width, 3)
 }
 
 #[cfg(test)]
