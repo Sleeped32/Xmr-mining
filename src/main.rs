@@ -1,3 +1,60 @@
-fn main() {
-    println!("HashVaultTUI workspace ready");
+mod app;
+mod event;
+mod terminal;
+mod ui;
+
+use std::{io, process::ExitCode};
+
+use app::{App, Response};
+use event::{Events, Input};
+use ui::layout::Profile;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(status) => ExitCode::from(status),
+        Err(error) => {
+            eprintln!("hashvault-tui: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> io::Result<u8> {
+    let events = Events::new()?;
+    terminal::with_terminal(|terminal| {
+        events.subscribe()?;
+        let mut app = App::default();
+        let mut profile = Profile::BelowMinimum;
+        loop {
+            terminal.draw(|frame| {
+                profile = Profile::from_size(frame.area().width, frame.area().height);
+                ui::render(frame, &app, profile);
+            })?;
+
+            let mut redraw = false;
+            while !redraw {
+                // Consume a bounded burst before drawing so resizes render the newest size.
+                for index in 0..16 {
+                    let input = if index == 0 {
+                        Some(events.next()?)
+                    } else {
+                        events.pending()?
+                    };
+                    let Some(event) = input else { break };
+                    match event {
+                        Input::Key(key) => match app.handle_key(key, profile) {
+                            Response::Quit => return Ok(0),
+                            Response::Redraw => redraw = true,
+                            Response::Unchanged => {}
+                        },
+                        Input::Resize(width, height) => {
+                            profile = Profile::from_size(width, height);
+                            redraw = true;
+                        }
+                        Input::Exit(status) => return Ok(status),
+                    }
+                }
+            }
+        }
+    })
 }

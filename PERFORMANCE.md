@@ -24,3 +24,7 @@ Use a consistent demo time and capture at least 136 × 36, 104 × 28, 80 × 24, 
 ### Refined Kitty design
 
 The revised mockups demonstrate two-row Kitty text and one antialiased chart placement. During implementation, measure the terminal bytes and redraw cost for both enhancements, including narrow windows and returning from an overlay. Test a worker dropping from the reported roster while its history view is open. The live list changes immediately on the fresh complete response, while the historical chart still displays its stored points.
+
+## M02 shell
+
+M02 redraws on input that changes state and on resize. The event loop batches up to 16 inputs before repainting and checks termination signals while idle. The shell has no periodic frame refresh. Kitty screenshots and PTY transition tests validate the terminal behaviour. Application resource benchmarks remain scheduled for M07.

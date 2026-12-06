@@ -1,6 +1,6 @@
 # HashVaultTUI architecture
 
-The M00 binary prints a startup message and exits. M01 defines the UI contracts below. M02 will introduce the interactive shell. The [design](UI-DESIGN.md) controls the screen structure, input, and presentation.
+M02 implements the interactive shell and design system. The [design](UI-DESIGN.md) controls the screen structure, input, and presentation. The panels display unloaded states until M03 introduces demo data.
 
 ## Ownership and data flow
 
@@ -15,7 +15,7 @@ terminal events + demo clock  →  application updates  →  screen view model
 | --- | --- | --- |
 | `main.rs` | Start the terminal session, run the application, report errors after restoring the terminal. | M02 |
 | `terminal.rs` | A single session guard for raw mode, alternate screen, cursor visibility, and cleanup. Expose the current viewport and restore after normal exit, failed partial entry, and recoverable app errors. | M02 |
-| `event.rs` | Convert Crossterm input and resize into app events. Wait with a timeout until the next visible update is due, and coalesce pending resize/input before a draw. | M02 |
+| `event.rs` | Convert Crossterm input and resize into app events. Subscribe to resize before the first frame. Wait for input or resize, batch queued events, and check for Unix interrupt and termination signals while idle. | M02 |
 | `app.rs` | Own route, focus, modal, mining mode, filters, selection, range, and scroll state. Apply typed actions before computing a view model. | Minimal state in M02, data in M03, full interactions in M05 |
 | `ui/` | Own profile breakpoints, width budgets, theme, widgets, and views. Render a read-only view model into a frame. Keep cell chart display separate from chart model and renderer capabilities. | Shell in M02, panels in M03, charts in M04 |
 | `data/` | Own UI-facing domain data and deterministic scenarios. Own timestamps, units, and absence semantics independent of widget types. | M03 fixture data, chart series in M04 |
@@ -41,8 +41,8 @@ The primary fixture plays an online worker, the same worker still present with a
 
 ## Kitty rendering
 
-- M02 uses Ratatui with Crossterm for text rendering and terminal events. Use Ratatui's buffer model for the whole ordinary UI, with chart labels, status and selection kept in the frame. Resolve dependencies and terminal modes in M02. The planned input uses ordinary keys with no enhanced keyboard protocol requirement. [Ratatui rendering and buffers](https://ratatui.rs/concepts/rendering/under-the-hood/)
-- Reserve two-row headline rectangles in M02. Use a bold single-size fallback. Evaluate Kitty text sizing as a small presentation layer by probing it under exclusive terminal I/O and testing invalidation when neighbouring cells redraw, the route changes or the viewport resizes. Keep measurement, alignment and regular text independent of the protocol. [Kitty text sizing protocol](https://sw.kovidgoyal.net/kitty/text-sizing-protocol/)
+- M02 uses Ratatui 0.29.0 and Crossterm 0.28.1 for text rendering and terminal events. Use Ratatui's buffer model for the whole ordinary UI, with chart labels, status and selection kept in the frame. Resolve dependencies and terminal modes in M02. The planned input uses ordinary keys with no enhanced keyboard protocol requirement. [Ratatui rendering and buffers](https://ratatui.rs/concepts/rendering/under-the-hood/)
+- M02 reserves two-row headline rectangles and renders ordinary bold text. With populated headline values, evaluate Kitty text sizing as a small presentation layer by probing it under exclusive terminal I/O and testing invalidation when neighbouring cells redraw, the route changes or the viewport resizes. Keep measurement, alignment and regular text independent of the protocol. [Kitty text sizing protocol](https://sw.kovidgoyal.net/kitty/text-sizing-protocol/)
 - M04 builds a fully functional text/Unicode cell chart, including an ASCII line and marker fallback. The enhanced Kitty path uses one bounded image placement in the plot rectangle for the antialiased trace, fill and plot grid. Keep axis labels, controls and the exact point readout as text cells. Size the value gutter using the full numeric label and unit. Feed the cell and Kitty chart paths the same positions for labelled ticks and samples. Both paths use the same chart model, sample selection and gap rules. A dedicated M04 spike should validate ratatui-image or a minimal placement adapter before finalising the integration. [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), [ratatui-image documentation](https://docs.rs/ratatui-image/latest/ratatui_image/)
 - Probe graphics capability and cell pixel dimensions with a bounded wait under exclusive terminal I/O. Clear only app-owned placements on resize, route changes, overlays, errors and exit. Use the cell plot when capabilities are absent or when graphics fail. Cache a plot by data revision, time range, geometry and theme. Keep point inspection independent of raster re-uploads where practical. Validate these paths and resource use during M04/M07.
 
