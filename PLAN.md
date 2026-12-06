@@ -1,6 +1,6 @@
 # HashVaultTUI project plan
 
-Build a polished local dashboard for a Monero miner using HashVault, with useful wallet, worker, pool, and historical views where the data supports them. The dashboard should feel responsive on the user's Arch Linux laptop with Sway, Kitty, and Zsh. Aim for clear keyboard workflows, readable charts, legible density, and low CPU and memory use.
+Build a polished local dashboard for a Monero miner using HashVault, with useful wallet, worker, pool, and historical views where the data supports them. Once production collection is running, worker history will also cover locally recorded workers that HashVault has stopped reporting. The dashboard should feel responsive on the user's Arch Linux laptop with Sway, Kitty, and Zsh. Aim for clear keyboard workflows, readable charts, legible density, and low CPU and memory use.
 
 ## Development phases
 

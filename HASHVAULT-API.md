@@ -40,6 +40,13 @@ Top-level `collective` and `solo` are wallet objects for the two modes. `collect
 
 The wallet counters describe provider activity. Their reset behaviour and the coverage of the worker list require verification before deriving windowed counts. In Request 2, the three worker `validShares` values sum to 142,418 while the wallet `collective.validShares` is 242,501. One worker shows `offline: true`, `activeMiners: 0`, and `hashRate: 675` H/s. Preserve the independent state and rate. The wallet collective `hashRate` in the three samples ranges from 9,097 to 10,358 H/s.
 
+
+### Reported worker membership
+
+The user observes that HashVault continues to return an offline worker for about ten minutes before omitting it. Treat this as an observation of provider behaviour. The UI replaces a mode's current roster on each complete successful response, keeps returned workers even when marked offline, and removes omitted workers when the next complete response arrives. An empty array is an empty roster. A missing or incomplete worker section leaves the current roster uncertain.
+
+The wallet chart covers wallet hashrate by mode. The Worker History view uses local observations, including stored observations for workers omitted from the current response.
+
 A shortened Request 2 worker example uses an anonymised name.
 
 ~~~json
@@ -108,7 +115,7 @@ Label this data as wallet API history. Charts built from samples taken by the ap
 | --- | --- |
 | Direct API data | Wallet and worker hashrates and averages, provider worker flags, share counters and rates, payout threshold, balances, daily amounts, and wallet chart points. |
 | Derived data | H/s and XMR display conversions, relative last-share age from a known timestamp, and payout progress from confirmed balance and a positive threshold. Share ratios require a defined denominator and comparable counters. |
-| Locally tracked data | App session duration, last successful refresh age, locally observed request latency, session peak, and session charts. Session share deltas need a known baseline, comparable counters, and reset handling. |
+| Locally tracked data | App session duration, last successful refresh age, locally observed request latency, session peak, session charts, and recorded per-worker hashrate and state. Session share deltas need a known baseline, comparable counters, and reset handling. |
 | External data | Hardware temperatures and power require miner or host telemetry. Fiat equivalents require an exchange-rate source. |
 | Unverified in these responses | Detailed payments or per-share activity, pool and network statistics, per-worker chart history, worker uptime and disconnect rules, and a multi-day earnings series. These need separate evidence or clearly specified local calculation. |
 
