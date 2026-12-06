@@ -4,15 +4,15 @@ The [high-level plan](PLAN.md) defines the UI-first approach. The [foundation br
 
 ## M00 — Workspace foundation
 
-**Status:** In progress. **Next milestone:** M01.
+**Status:** Complete. **Next milestone:** M01, awaiting instruction. See the [M00 report](milestones/M00-workspace-foundation.md).
 
 **Objective:** Leave a runnable Cargo package and a documented starting point for UI design. This milestone depends on the supplied foundation brief, API notes, and design references.
 
-- [ ] Initialise a local Git repository and commit the Rust edition 2024 package, its lockfile, and a compact `.gitignore`. `cargo run --locked --offline` must print `HashVaultTUI workspace ready` and exit successfully without requiring a terminal session or wallet.
-- [ ] Copy the four attachments into `references/` in the supplied order and verify each copy against its source. Record names, availability, and roles in [UI-DESIGN.md](UI-DESIGN.md).
-- [ ] Write the root project documents. The API reference must use the supplied samples, document exact field names and units, and distinguish observed, documented, inferred, and unknown details. Use `{address}` and anonymised worker names.
-- [ ] Run `cargo fmt --all -- --check`, `cargo build --locked --offline`, `cargo clippy --all-targets --locked --offline -- -D warnings`, `cargo test --locked --offline`, and the locked offline run. Check document links and the files staged for commit.
-- [ ] Commit the foundation and record the implementation commit, validation evidence, and acceptance results in the M00 report. Update this plan and the handoff in a second commit.
+- [x] Initialise a local Git repository and commit the Rust edition 2024 package, its lockfile, and a compact `.gitignore`. `cargo run --locked --offline` must print `HashVaultTUI workspace ready` and exit successfully without requiring a terminal session or wallet.
+- [x] Copy the four attachments into `references/` in the supplied order and verify each copy against its source. Record names, availability, and roles in [UI-DESIGN.md](UI-DESIGN.md).
+- [x] Write the root project documents. The API reference must use the supplied samples, document exact field names and units, and distinguish observed, documented, inferred, and unknown details. Use `{address}` and anonymised worker names.
+- [x] Run `cargo fmt --all -- --check`, `cargo build --locked --offline`, `cargo clippy --all-targets --locked --offline -- -D warnings`, `cargo test --locked --offline`, and the locked offline run. Check document links and the files staged for commit.
+- [x] Commit the foundation and record the implementation commit, validation evidence, and acceptance results in the M00 report. Update this plan and the handoff in a second commit.
 
 M00 is accepted when the workspace builds and runs, the root documents and four references are usable, the API notes state data provenance, and the permanent report and handoff point at the verified foundation commit.
 
