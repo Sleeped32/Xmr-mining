@@ -1,5 +1,7 @@
 use std::io;
 
+use ratatui::layout::Rect;
+
 use crate::ui::charts::{Plot, stroke};
 
 const INK: [u8; 3] = [11, 17, 26];
@@ -61,25 +63,82 @@ pub(super) fn encode(plot: &Plot, width: u16, height: u16) -> io::Result<Vec<u8>
         }
     }
 
-    if let Some(point) = plot.selected {
-        let (x, y) = plot.project(point, width, height);
-        for row in 0..image.height {
-            image.blend(x, row, WHITE, 0.34);
-        }
-        image.dot(x, y, WHITE, 3.4);
-        image.dot(x, y, INK, 1.7);
+    encode_png(width, height, png::ColorType::Rgb, &image.rgb)
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) struct CursorImage {
+    pub(super) area: Rect,
+    width: u16,
+    height: u16,
+    x: i32,
+    y: i32,
+}
+
+impl CursorImage {
+    pub(super) fn project(plot: &Plot, width: u16, height: u16) -> Option<Self> {
+        let (x, y) = plot.project(plot.selected?, width, height);
+        let cell_width = width / plot.area.width;
+        let margin = 4;
+        let left_cell = (x - margin).max(0) as u16 / cell_width;
+        let right_cell = (x + margin).min(i32::from(width - 1)) as u16 / cell_width;
+        let columns = right_cell - left_cell + 1;
+        Some(Self {
+            area: Rect::new(
+                plot.area.x + left_cell,
+                plot.area.y,
+                columns,
+                plot.area.height,
+            ),
+            width: columns * cell_width,
+            height,
+            x: x - i32::from(left_cell * cell_width),
+            y,
+        })
     }
 
+    pub(super) fn encode(&self) -> io::Result<Vec<u8>> {
+        let mut rgba = Vec::with_capacity(usize::from(self.width) * usize::from(self.height) * 4);
+        for y in 0..i32::from(self.height) {
+            for x in 0..i32::from(self.width) {
+                let dx = x - self.x;
+                let dy = y - self.y;
+                if dx.abs() > 4 || dy.abs() > 4 {
+                    let opacity = if dx == 0 { 87 } else { 0 };
+                    rgba.extend_from_slice(&[WHITE[0], WHITE[1], WHITE[2], opacity]);
+                    continue;
+                }
+                let distance = ((dx * dx + dy * dy) as f32).sqrt();
+                let marker = (3.8 - distance).clamp(0.0, 1.0);
+                let center = (2.1 - distance).clamp(0.0, 1.0);
+                let alpha = marker.max(if dx == 0 { 0.34 } else { 0.0 });
+                for (outer, inner) in WHITE.into_iter().zip(INK) {
+                    rgba.push(
+                        (f32::from(outer) * (1.0 - center) + f32::from(inner) * center).round()
+                            as u8,
+                    );
+                }
+                rgba.push((alpha * 255.0).round() as u8);
+            }
+        }
+        encode_png(self.width, self.height, png::ColorType::Rgba, &rgba)
+    }
+}
+
+fn encode_png(
+    width: u16,
+    height: u16,
+    color: png::ColorType,
+    pixels: &[u8],
+) -> io::Result<Vec<u8>> {
     let mut result = Vec::new();
     let mut encoder = png::Encoder::new(&mut result, width.into(), height.into());
-    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_color(color);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.set_compression(png::Compression::Fast);
     {
         let mut writer = encoder.write_header().map_err(io::Error::other)?;
-        writer
-            .write_image_data(&image.rgb)
-            .map_err(io::Error::other)?;
+        writer.write_image_data(pixels).map_err(io::Error::other)?;
         writer.finish().map_err(io::Error::other)?;
     }
     Ok(result)
@@ -113,5 +172,33 @@ impl Raster {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_png_has_a_transparent_background_and_a_visible_marker() {
+        let image = CursorImage {
+            area: Rect::new(0, 0, 2, 1),
+            width: 16,
+            height: 18,
+            x: 7,
+            y: 8,
+        };
+        let png = image.encode().unwrap();
+        let mut reader = png::Decoder::new(png.as_slice()).read_info().unwrap();
+        let mut decoded = vec![0; reader.output_buffer_size()];
+        let frame = reader.next_frame(&mut decoded).unwrap();
+        assert_eq!(
+            (frame.width, frame.height, frame.color_type),
+            (16, 18, png::ColorType::Rgba)
+        );
+        let opacity = |x: usize, y: usize| decoded[(y * 16 + x) * 4 + 3];
+        assert_eq!(opacity(0, 0), 0);
+        assert_eq!(opacity(7, 0), 87);
+        assert_eq!(opacity(7, 8), 255);
     }
 }

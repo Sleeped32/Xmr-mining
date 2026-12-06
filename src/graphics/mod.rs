@@ -11,6 +11,7 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use crossterm::{cursor::MoveTo, event::KeyEvent, queue, terminal::window_size};
+use ratatui::layout::Rect;
 
 use crate::ui::{
     Headline,
@@ -35,9 +36,10 @@ impl CellPixels {
 pub(crate) struct Graphics {
     supported: bool,
     pixels: Option<CellPixels>,
-    number: u32,
-    active: Option<(Plot, CellPixels)>,
-    may_have_image: bool,
+    base_image: Placement,
+    cursor_image: Placement,
+    base: Option<(Plot, CellPixels)>,
+    cursor: Option<raster::CursorImage>,
     text_scaling: bool,
     headline: Option<Headline>,
     pub(crate) cell_style: CellStyle,
@@ -47,12 +49,14 @@ impl Graphics {
     /// Run before Crossterm subscribes so no other reader consumes the capability reply.
     pub(crate) fn start() -> (Self, VecDeque<KeyEvent>) {
         let choice = env::var("HASHVAULT_TUI_GRAPHICS").unwrap_or_default();
+        let pid = std::process::id();
         let mut graphics = Self {
             supported: false,
             pixels: None,
-            number: std::process::id() | 0x4000_0000,
-            active: None,
-            may_have_image: false,
+            base_image: Placement::new(pid | 0x4000_0000, 1),
+            cursor_image: Placement::new(pid | 0x8000_0000, 2),
+            base: None,
+            cursor: None,
             text_scaling: false,
             headline: None,
             cell_style: if choice == "ascii" {
@@ -68,7 +72,7 @@ impl Graphics {
             && env::var("TERM").as_deref() == Ok("xterm-kitty")
             && env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
         {
-            let reply = probe::query(graphics.number);
+            let reply = probe::query(graphics.base_image.number);
             graphics.pixels = reply.pixels.or_else(CellPixels::from_tty);
             graphics.supported = reply.supported && graphics.pixels.is_some();
             graphics.text_scaling = reply.text_scaling;
@@ -106,43 +110,84 @@ impl Graphics {
             self.clear();
             return;
         };
-        if self
-            .active
-            .as_ref()
-            .is_some_and(|(current, size)| current == &plot && *size == pixels)
-        {
-            return;
-        }
         let mut output = io::stdout().lock();
-        if self.paint(&mut output, &plot, pixels).is_ok() {
-            self.active = Some((plot, pixels));
-        } else {
+        if self.paint(&mut output, plot, pixels).is_err() {
             // The full cell chart is already present, including after encoding or transport errors.
-            let _ = self.delete(&mut output);
+            let _ = self.delete(&mut output).and(output.flush());
             self.supported = false;
         }
     }
 
     pub(crate) fn clear(&mut self) {
-        let _ = self.delete(&mut io::stdout().lock());
+        let mut output = io::stdout().lock();
+        let _ = self.delete(&mut output).and(output.flush());
     }
 
     fn paint(
         &mut self,
         output: &mut impl Write,
-        plot: &Plot,
+        mut plot: Plot,
         pixels: CellPixels,
     ) -> io::Result<()> {
-        let width = plot.area.width.saturating_mul(pixels.width);
-        let height = plot.area.height.saturating_mul(pixels.height);
+        let width = plot.area.width.checked_mul(pixels.width).unwrap_or(0);
+        let height = plot.area.height.checked_mul(pixels.height).unwrap_or(0);
         if width == 0 || height == 0 || u32::from(width) * u32::from(height) > 1_000_000 {
-            return self.delete(output);
+            return self.delete(output).and(output.flush());
         }
-        let png = raster::encode(plot, width, height)?;
+        let cursor = raster::CursorImage::project(&plot, width, height);
+        plot.selected = None;
+        let base_changed = !self
+            .base
+            .as_ref()
+            .is_some_and(|(current, size)| current == &plot && *size == pixels);
+        if base_changed {
+            let png = raster::encode(&plot, width, height)?;
+            self.delete(output)?;
+            self.base_image.upload(output, plot.area, &png)?;
+            self.base = Some((plot, pixels));
+        }
+        let cursor_changed = self.cursor != cursor;
+        if cursor_changed {
+            self.cursor_image.delete(output)?;
+            if let Some(cursor) = &cursor {
+                self.cursor_image
+                    .upload(output, cursor.area, &cursor.encode()?)?;
+            }
+            self.cursor = cursor;
+        }
+        if base_changed || cursor_changed {
+            output.flush()?;
+        }
+        Ok(())
+    }
+
+    fn delete(&mut self, output: &mut impl Write) -> io::Result<()> {
+        self.base = None;
+        self.cursor = None;
+        let cursor = self.cursor_image.delete(output);
+        cursor.and(self.base_image.delete(output))
+    }
+}
+
+struct Placement {
+    number: u32,
+    z: u8,
+    may_have_image: bool,
+}
+
+impl Placement {
+    fn new(number: u32, z: u8) -> Self {
+        Self {
+            number,
+            z,
+            may_have_image: false,
+        }
+    }
+
+    fn upload(&mut self, output: &mut impl Write, area: Rect, png: &[u8]) -> io::Result<()> {
         let encoded = STANDARD.encode(png);
-        self.delete(output)?;
         self.may_have_image = true;
-        queue!(output, MoveTo(plot.area.x, plot.area.y))?;
+        queue!(output, MoveTo(area.x, area.y))?;
         let chunks = encoded.as_bytes().chunks(4096);
         let count = chunks.len();
         for (index, chunk) in chunks.enumerate() {
@@ -150,8 +195,8 @@ impl Graphics {
             if index == 0 {
                 write!(
                     output,
-                    "\x1b_Ga=T,f=100,t=d,I={},q=2,C=1,z=1,c={},r={},m={more};",
-                    self.number, plot.area.width, plot.area.height,
+                    "\x1b_Ga=T,f=100,t=d,I={},q=2,C=1,z={},c={},r={},m={more};",
+                    self.number, self.z, area.width, area.height,
                 )?;
             } else {
                 write!(output, "\x1b_Gm={more};")?;
@@ -159,11 +204,10 @@ impl Graphics {
             output.write_all(chunk)?;
             output.write_all(b"\x1b\\")?;
         }
-        output.flush()
+        Ok(())
     }
 
     fn delete(&mut self, output: &mut impl Write) -> io::Result<()> {
-        self.active = None;
         if self.may_have_image {
             write!(output, "\x1b_Ga=d,d=N,I={},q=2\x1b\\", self.number)?;
             output.flush()?;

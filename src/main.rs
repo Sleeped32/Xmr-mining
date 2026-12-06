@@ -37,13 +37,17 @@ fn run() -> io::Result<u8> {
             } else {
                 // Clear the old glyph footprint even if a second resize returns to the old size.
                 graphics.discard_headline();
+                graphics.clear();
                 terminal.resize(Rect::from((Position::ORIGIN, size)))?;
             }
             let mut presentation = ui::Presentation::default();
-            terminal.draw(|frame| {
+            let completed = terminal.draw(|frame| {
                 profile = Profile::from_size(frame.area().width, frame.area().height);
                 presentation = ui::render(frame, &app, profile, graphics.cell_style);
             })?;
+            if completed.area.as_size() != size {
+                graphics.clear();
+            }
             graphics.show_headline(presentation.headline)?;
             graphics.sync(presentation.plot);
 
