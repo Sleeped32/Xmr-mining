@@ -1,12 +1,10 @@
 # HashVaultTUI handoff
 
-**Phase:** UI-first development. **Last milestone:** M03 complete. **Active milestone:** none. **Next milestone:** M04 — Charts and advanced terminal graphics, awaiting a separate instruction.
+UI-first phase. M04 is complete. M05, navigation and interactions, awaits a separate instruction.
 
-The current local branch is `codex/m03-dashboard-demo`. The M03 implementation is `4f648170fe0f4eccfe264b669c73d9a89dc7cff9`. The [M03 report](milestones/M03-dashboard-demo.md) records the source capture, replay verification, and Kitty captures.
+The current local branch is `codex/m04-charts`. The M04 implementation is `1f92de75afd713deff0ea90f0b8d026fbd79c490`. [M04 report and terminal captures](milestones/M04-charts.md)
 
-- Run `cargo run --locked --offline` inside Kitty. The startup view uses an anonymised HashVault wallet response from 06 Dec 2026 at 05:55 UTC. The fixture contains actual displayed values, two reported collective workers, and a complete empty solo roster. The app reads the embedded fixture offline.
-- Press `d` for the next simulated roster state and `r` to restore the capture. Up/down moves the selection; `h` opens the selected worker's recorded samples. The replay exercises returned offline workers, stale and unavailable sections, omission, retained local history, empty responses, return, and a long roster. A cold-start preview has a separate unavailable roster and preserves the active replay's archive and selections.
-- M04 owns the chart model and renderer. The M03 request used `chart=false`. Wallet History displays the capture's lack of a chart, and Worker History displays the latest in-memory observation. Use a cell renderer and evaluate Kitty placement, with gaps and units such as `16 kH/s` on visible Y-axis ticks. See [UI-DESIGN.md](UI-DESIGN.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
-- Verify the shell and data model with `cargo test --locked --offline`, then run `python3 tests/pty_shell.py` against the built binary. Production requests and persistence require explicit UI approval.
-
-See the [implementation plan](IMPLEMENTATION-PLAN.md) for scope and acceptance.
+- Run `cargo run --locked --offline` in Kitty. The 24h, 7d and 30d wallet chart ranges use the embedded HashVault capture. The summary cards use the earlier M03 snapshot. Worker History uses in-memory replay observations and retains samples when a worker leaves the reported roster.
+- Focus the chart with `Tab`, change range with `[` or `]`, and inspect individual samples with `←` or `→`. Use `d` to advance the simulated worker roster or `r` to reset it. Use `h` from a selected current worker to open its local archive. The focused pane's footer lists available actions.
+- Kitty graphics activate after the capability probe. Set `HASHVAULT_TUI_GRAPHICS=cell` for the full Braille plot or `HASHVAULT_TUI_GRAPHICS=ascii` for ASCII plot marks. Use `cargo test --locked --offline` and run `python3 tests/pty_shell.py` against the built binary for regression checks.
+- Start M05 with the keyboard and archive picker workflows in the [design](UI-DESIGN.md) and [implementation plan](IMPLEMENTATION-PLAN.md). M07 covers raster refresh cost. Production requests, persistence, and mining data collection await explicit UI approval.
