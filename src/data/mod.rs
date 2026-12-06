@@ -1,9 +1,11 @@
 mod demo;
 mod history;
+mod store;
 
 pub(crate) use history::{Range, Sample, Series, utc};
 
 pub(crate) use demo::{Demo, RosterState};
+pub(crate) use store::HistoryStore;
 
 use serde::Deserialize;
 
