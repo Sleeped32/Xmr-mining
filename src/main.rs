@@ -1,4 +1,5 @@
 mod app;
+mod data;
 mod event;
 mod terminal;
 mod ui;
@@ -20,10 +21,11 @@ fn main() -> ExitCode {
 }
 
 fn run() -> io::Result<u8> {
+    let demo = data::Demo::load().map_err(io::Error::other)?;
     let events = Events::new()?;
     terminal::with_terminal(|terminal| {
         events.subscribe()?;
-        let mut app = App::default();
+        let mut app = App::new(demo);
         let mut profile = Profile::BelowMinimum;
         loop {
             terminal.draw(|frame| {

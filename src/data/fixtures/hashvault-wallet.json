@@ -1,0 +1,74 @@
+{
+  "captured_at": "2026-12-06T05:55:15.180+00:00",
+  "collective": {
+    "hashRate": 10075,
+    "avg1hashRate": 9503,
+    "avg3hashRate": 9604,
+    "avg6hashRate": 9773,
+    "avg24hashRate": 7759,
+    "lastShare": 1796536513867,
+    "validShares": 242993,
+    "invalidShares": 1,
+    "staleShares": 614
+  },
+  "collectiveWorkers": [
+    {
+      "name": "worker-01",
+      "hashRate": 5950,
+      "avg1hashRate": 5450,
+      "avg3hashRate": 4850,
+      "avg6hashRate": 4523,
+      "avg24hashRate": 3508,
+      "lastShare": 1796536479855,
+      "validShares": 36278,
+      "invalidShares": 0,
+      "staleShares": 94,
+      "lastHeartBeat": 1796536479855,
+      "activeMiners": 1,
+      "offline": false
+    },
+    {
+      "name": "worker-02",
+      "hashRate": 4125,
+      "avg1hashRate": 4053,
+      "avg3hashRate": 4126,
+      "avg6hashRate": 3888,
+      "avg24hashRate": 2229,
+      "lastShare": 1796536513867,
+      "validShares": 41067,
+      "invalidShares": 0,
+      "staleShares": 166,
+      "lastHeartBeat": 1796536513867,
+      "activeMiners": 1,
+      "offline": false
+    }
+  ],
+  "solo": {
+    "hashRate": 0,
+    "avg1hashRate": 0,
+    "avg3hashRate": 0,
+    "avg6hashRate": 0,
+    "avg24hashRate": 0,
+    "lastShare": 0,
+    "validShares": 0,
+    "invalidShares": 0,
+    "staleShares": 0
+  },
+  "soloWorkers": [],
+  "revenue": {
+    "confirmedBalance": 2228821804,
+    "payoutThreshold": 5000000000,
+    "dailyCredited": 509999820,
+    "dailyPaid": 0,
+    "unconfirmedBalance": {
+      "collective": {
+        "total": 42607476
+      },
+      "solo": {
+        "total": 0
+      }
+    }
+  },
+  "captured_at_ms": 1796536515180,
+  "capture_label": "06 Dec 05:55 UTC"
+}

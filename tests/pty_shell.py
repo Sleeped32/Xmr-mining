@@ -95,6 +95,13 @@ class ShellTest(unittest.TestCase):
         os.write(self.master, b"\x03")
         self.assert_restored(0)
 
+    def test_capture_and_offline_replay(self) -> None:
+        self.wait_for("worker-01")
+        os.write(self.master, b"d")
+        self.wait_for("Reported offline")
+        os.write(self.master, b"q")
+        self.assert_restored(0)
+
     def test_quit_at_below_minimum_restores_terminal(self) -> None:
         self.resize(60, 17)
         self.wait_for("Resize terminal")

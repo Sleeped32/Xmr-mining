@@ -1,4 +1,5 @@
 pub(crate) mod layout;
+mod panels;
 mod theme;
 
 use ratatui::{
@@ -43,11 +44,11 @@ pub(crate) fn render(frame: &mut Frame<'_>, app: &App, profile: Profile) {
     }
     footer_bar(frame, footer, app, profile);
     if let Some(overlay) = app.overlay {
-        overlay_body(frame, area, overlay);
+        overlay_body(frame, area, app, overlay);
     } else if app.inspector_overlay(profile) {
-        let region = layout::centered(area, 66, 12);
+        let region = layout::centered(area, 66, 16);
         frame.render_widget(Clear, region);
-        inspector(frame, region, true);
+        panels::inspector(frame, region, app, true);
     }
 }
 
@@ -55,8 +56,11 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let [nav, divider, context] = Layout::vertical([Constraint::Length(1); 3]).areas(area);
     frame.render_widget(Block::default().style(Style::default().bg(CHROME)), area);
     let nav = nav.inner(Margin::new(1, 0));
-    let [links, source] =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(6)]).areas(nav);
+    let [links, source] = Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(if nav.width >= 104 { 27 } else { 6 }),
+    ])
+    .areas(nav);
     let mut items = vec![
         Span::styled(" HV ", bold(INK).bg(ORANGE)),
         Span::styled("  HashVault ", bold(TEXT)),
@@ -79,8 +83,15 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
         items.push(Span::raw(" "));
     }
     frame.render_widget(Paragraph::new(Line::from(items)), links);
+    let source_label = if app.demo.replaying() {
+        "REPLAY".to_owned()
+    } else if nav.width >= 104 {
+        format!("DEMO · {}", app.demo.capture_label())
+    } else {
+        "DEMO".to_owned()
+    };
     frame.render_widget(
-        Paragraph::new("SHELL")
+        Paragraph::new(source_label)
             .style(bold(AMBER))
             .alignment(Alignment::Right),
         source,
@@ -88,7 +99,12 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
     rule(frame, divider);
     let [wallet, mode] = Layout::horizontal([Constraint::Min(0), Constraint::Length(21)])
         .areas(context.inner(Margin::new(2, 0)));
-    text(frame, wallet, "Wallet —", MUTED);
+    text(
+        frame,
+        wallet,
+        format!("Wallet demo · {}", app.demo.scene_label()),
+        MUTED,
+    );
     frame.render_widget(
         Paragraph::new(format!("[m] {}", app.mode.title()))
             .style(Style::default().fg(MUTED))
@@ -100,6 +116,7 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
 fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     let chart_focused = app.focus() == Pane::Chart && app.overlay.is_none();
     let roster_focused = app.focus() == Pane::Roster && app.overlay.is_none();
+    let stats = app.demo.stats(app.mode);
     if profile == Profile::Stacked {
         let [hero, plot, strip, roster] = Layout::vertical([
             Constraint::Length(3),
@@ -109,7 +126,7 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
         ])
         .areas(area);
         let inside = panel(frame, hero, "Hashrate", ORANGE, false);
-        let current = format!("{}  — kH/s", app.mode.title());
+        let current = panels::rate(stats.rate);
         let [now, average, fleet] = Layout::horizontal([
             Constraint::Percentage(39),
             Constraint::Percentage(31),
@@ -117,26 +134,28 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
         ])
         .areas(inside.inner(Margin::new(1, 0)));
         frame.render_widget(Paragraph::new(current).style(bold(ORANGE)), now);
-        text(frame, average, "3h — kH/s", MUTED);
-        text(frame, fleet, "— reported", MUTED);
-        render_chart(
+        text(
             frame,
-            plot,
-            app.range(),
-            HistoryScope::Wallet,
-            chart_focused,
+            average,
+            format!("3h {}", panels::rate(stats.avg_3h)),
+            MUTED,
         );
+        text(frame, fleet, panels::fleet(app), MUTED);
+        render_chart(frame, plot, app, HistoryScope::Wallet, chart_focused);
         text(
             frame,
             strip.inner(Margin::new(1, 0)),
             if chart_focused {
-                "No chart samples   w Wallet"
+                "Wallet chart not captured   w Wallet".to_owned()
             } else {
-                "Confirmed — XMR   w Wallet"
+                format!(
+                    "Confirmed {} XMR   w Wallet",
+                    panels::amount(app.demo.revenue().confirmed_balance)
+                )
             },
             MUTED,
         );
-        render_roster(frame, roster, roster_focused, profile);
+        panels::roster(frame, roster, app, roster_focused);
         return;
     }
 
@@ -167,10 +186,10 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     .areas(metrics);
     let title = format!("{} hashrate", app.mode.title());
     for (i, (title, value)) in [
-        (title.as_str(), "— kH/s"),
-        ("3h average", "— kH/s"),
-        ("24h average", "— kH/s"),
-        ("Reported fleet", "— reported"),
+        (title.as_str(), panels::rate(stats.rate)),
+        ("3h average", panels::rate(stats.avg_3h)),
+        ("24h average", panels::rate(stats.avg_24h)),
+        ("Reported fleet", panels::fleet(app)),
     ]
     .into_iter()
     .enumerate()
@@ -178,8 +197,12 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
         let accent = if i == 0 { ORANGE } else { TEXT };
         let inside = panel(frame, cards[i], title, accent, false).inner(Margin::new(1, 0));
         // Keep the value slot two rows tall for the planned Kitty headline treatment.
-        let [slot, _] = Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(inside);
+        let [slot, foot] =
+            Layout::vertical([Constraint::Length(2), Constraint::Min(0)]).areas(inside);
         frame.render_widget(Paragraph::new(value).style(bold(accent)), slot);
+        if i == 3 {
+            text(frame, foot, panels::fleet_breakdown(app), MUTED);
+        }
     }
     let [plot, rail] = Layout::horizontal([
         Constraint::Min(0),
@@ -191,25 +214,19 @@ fn overview(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     ])
     .spacing(1)
     .areas(mid);
-    render_chart(
-        frame,
-        plot,
-        app.range(),
-        HistoryScope::Wallet,
-        chart_focused,
-    );
-    if is_wide {
+    render_chart(frame, plot, app, HistoryScope::Wallet, chart_focused);
+    if is_wide && rail.height >= 12 {
         let counters_height = if rail.height >= 14 { 7 } else { 5 };
         let [wallet, counters] =
             Layout::vertical([Constraint::Min(5), Constraint::Length(counters_height)])
                 .spacing(1)
                 .areas(rail);
-        wallet_panel(frame, wallet, false);
-        wallet_shares(frame, counters);
+        panels::wallet(frame, wallet, app, false);
+        panels::shares(frame, counters, app);
     } else {
-        wallet_panel(frame, rail, false);
+        panels::wallet(frame, rail, app, false);
     }
-    render_roster(frame, roster, roster_focused, profile);
+    panels::roster(frame, roster, app, roster_focused);
 }
 
 fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal: bool) {
@@ -224,7 +241,7 @@ fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal
     text(
         frame,
         summary.inner(Margin::new(1, 0)),
-        "— reported   — online   — offline",
+        format!("{}   {}", panels::fleet(app), panels::fleet_breakdown(app)),
         MUTED,
     );
     if profile == Profile::Wide {
@@ -232,15 +249,15 @@ fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal
             Layout::horizontal([Constraint::Percentage(61), Constraint::Percentage(39)])
                 .spacing(1)
                 .areas(body);
-        render_roster(
+        panels::roster(frame, roster, app, !modal && app.focus() == Pane::Roster);
+        panels::inspector(
             frame,
-            roster,
-            !modal && app.focus() == Pane::Roster,
-            profile,
+            details,
+            app,
+            !modal && app.focus() == Pane::Inspector,
         );
-        inspector(frame, details, !modal && app.focus() == Pane::Inspector);
     } else {
-        render_roster(frame, body, !modal, profile);
+        panels::roster(frame, body, app, !modal);
     }
 }
 
@@ -280,7 +297,7 @@ fn history(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     );
     let plot_focus = app.focus() == Pane::Chart && app.overlay.is_none();
     if !is_worker {
-        render_chart(frame, body, app.range(), HistoryScope::Wallet, plot_focus);
+        render_chart(frame, body, app, HistoryScope::Wallet, plot_focus);
         return;
     }
 
@@ -293,32 +310,19 @@ fn history(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
             .spacing(1)
             .areas(body)
     };
-    let records = panel(
+    panels::catalogue(
         frame,
         catalogue,
-        "Recorded workers",
-        TEXT,
+        app,
         app.focus() == Pane::Catalogue && app.overlay.is_none(),
     );
-    text(
-        frame,
-        records.inner(Margin::new(1, 0)),
-        "No worker records loaded",
-        MUTED,
-    );
-    render_chart(frame, plot, app.range(), HistoryScope::Worker, plot_focus);
+    render_chart(frame, plot, app, HistoryScope::Worker, plot_focus);
 }
 
-fn render_chart(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    range: Range,
-    scope: HistoryScope,
-    focused: bool,
-) {
+fn render_chart(frame: &mut Frame<'_>, area: Rect, app: &App, scope: HistoryScope, focused: bool) {
     let (title, source, accent) = match scope {
         HistoryScope::Wallet => ("Wallet hashrate history", "Wallet · UTC", ORANGE),
-        HistoryScope::Worker => ("Recorded worker hashrate", "Local samples · UTC", CYAN),
+        HistoryScope::Worker => ("Recorded worker hashrate", "Local demo samples · UTC", CYAN),
     };
     let inside = panel(frame, area, title, accent, focused);
     let [bar, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inside);
@@ -326,7 +330,7 @@ fn render_chart(
         .areas(bar.inner(Margin::new(1, 0)));
     text(frame, source_row, source, MUTED);
     let choices = Range::ALL.into_iter().map(|choice| {
-        if choice == range {
+        if choice == app.range() {
             Span::styled(format!("[{}] ", choice.label()), bold(accent))
         } else {
             Span::styled(format!(" {}  ", choice.label()), Style::default().fg(MUTED))
@@ -337,97 +341,21 @@ fn render_chart(
         range_row,
     );
 
-    let label = if scope == HistoryScope::Wallet {
-        "No chart data loaded"
+    if scope == HistoryScope::Worker {
+        panels::recorded_sample(frame, body, app);
     } else {
-        "No worker selected"
-    };
-    let message = layout::centered(body, body.width, 1);
-    frame.render_widget(
-        Paragraph::new(label)
-            .style(Style::default().fg(MUTED))
-            .alignment(Alignment::Center),
-        message,
-    );
-}
-
-fn render_roster(frame: &mut Frame<'_>, area: Rect, focused: bool, profile: Profile) {
-    let inside = panel(frame, area, "Reported workers", TEXT, focused);
-    let [head, content] =
-        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inside);
-    let columns: &[(u16, &str)] = if profile == Profile::Wide && area.width >= 120 {
-        &[
-            (23, "Worker"),
-            (17, "State"),
-            (12, "Now kH/s"),
-            (11, "1h kH/s"),
-            (9, "Valid"),
-            (8, "Invalid"),
-            (8, "Stale"),
-            (12, "Last share"),
-        ]
-    } else if profile == Profile::Wide {
-        &[
-            (32, "Worker"),
-            (17, "State"),
-            (17, "Now kH/s"),
-            (16, "1h kH/s"),
-            (18, "Last share"),
-        ]
-    } else if area.width >= 78 {
-        &[
-            (34, "Worker"),
-            (22, "State"),
-            (22, "Now kH/s"),
-            (22, "Last share"),
-        ]
-    } else {
-        &[(40, "Worker"), (28, "State"), (32, "Now kH/s")]
-    };
-    let slots = Layout::horizontal(
-        columns
-            .iter()
-            .map(|(width, _)| Constraint::Percentage(*width)),
-    )
-    .split(head.inner(Margin::new(1, 0)));
-    frame.render_widget(Block::default().style(Style::default().bg(CHROME)), head);
-    for (slot, (_, label)) in slots.iter().zip(columns) {
-        text(frame, *slot, *label, MUTED);
+        let message = layout::centered(body, body.width, 1);
+        frame.render_widget(
+            Paragraph::new("Wallet chart not captured")
+                .style(Style::default().fg(MUTED))
+                .alignment(Alignment::Center),
+            message,
+        );
     }
-    text(
-        frame,
-        content.inner(Margin::new(1, 0)),
-        "Worker data not loaded",
-        MUTED,
-    );
 }
 
-fn inspector(frame: &mut Frame<'_>, area: Rect, focused: bool) {
-    let inside = panel(frame, area, "Worker inspector", TEXT, focused);
-    text(
-        frame,
-        inside.inner(Margin::new(1, 0)),
-        "No worker selected",
-        MUTED,
-    );
-}
-
-fn wallet_panel(frame: &mut Frame<'_>, area: Rect, focused: bool) {
-    let inside = panel(frame, area, "Wallet and payout   XMR", TEXT, focused);
-    empty_value_rows(
-        frame,
-        inside,
-        &["Confirmed", "Unconfirmed", "Threshold", "Payout"],
-    );
-}
-
-fn wallet_shares(frame: &mut Frame<'_>, area: Rect) {
-    let inside = panel(frame, area, "Wallet share counters", TEXT, false);
-    empty_value_rows(frame, inside, &["Valid", "Invalid", "Stale"]);
-}
-
-fn overlay_body(frame: &mut Frame<'_>, area: Rect, overlay: Overlay) {
-    let region = layout::centered(area, 62, 11);
+fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) {
+    let region = layout::centered(area, 62, if overlay == Overlay::Wallet { 14 } else { 13 });
     frame.render_widget(Clear, region);
     match overlay {
         Overlay::Help => {
@@ -441,15 +369,17 @@ fn overlay_body(frame: &mut Frame<'_>, area: Rect, overlay: Overlay) {
                     "Enter    Open the focused view or inspector",
                     "m    Switch mining mode    v    History scope",
                     "[ / ]    Chart range    w    Wallet",
+                    "↑ / ↓    Select row    h    Worker history",
+                    "d    Next demo step    r    Reset API capture",
                     "Esc    Close or go back    q / Ctrl+C    Quit",
                 ],
             );
         }
         Overlay::Wallet => {
             let [wallet, shares] =
-                Layout::vertical([Constraint::Length(6), Constraint::Length(5)]).areas(region);
-            wallet_panel(frame, wallet, true);
-            wallet_shares(frame, shares);
+                Layout::vertical([Constraint::Length(9), Constraint::Length(5)]).areas(region);
+            panels::wallet(frame, wallet, app, true);
+            panels::shares(frame, shares, app);
         }
     }
 }
@@ -458,18 +388,29 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     let [divider, body] = Layout::vertical([Constraint::Length(1); 2]).areas(area);
     rule(frame, divider);
     frame.render_widget(Block::default().style(Style::default().bg(CHROME)), body);
-    let hints: &[&str] = if app.overlay.is_some() || app.inspector_overlay(profile) {
+    let worker_action = if app.selected_worker().is_some() {
+        "Enter Inspect"
+    } else {
+        "Enter Workers"
+    };
+    let roster_hints = [
+        "Tab Chart",
+        "↑↓ Rows",
+        worker_action,
+        "q Quit",
+        "d Replay",
+        "h History",
+        "? Help",
+        "w Wallet",
+        "[ ] Range",
+    ];
+    let hints: &[&str] = if app.overlay.is_some() {
         &["Esc Close", "q Quit"]
+    } else if app.inspector_overlay(profile) {
+        &["Esc Close", "h History", "q Quit"]
     } else {
         match (app.route, app.focus()) {
-            (Route::Overview, Pane::Roster | Pane::Inspector | Pane::Catalogue) => &[
-                "Tab Chart",
-                "Enter Workers",
-                "q Quit",
-                "? Help",
-                "w Wallet",
-                "[ ] Range",
-            ],
+            (Route::Overview, Pane::Roster | Pane::Inspector | Pane::Catalogue) => &roster_hints,
             (Route::Overview, Pane::Chart) => &[
                 "Tab Workers",
                 "Enter History",
@@ -478,20 +419,33 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
                 "w Wallet",
                 "? Help",
             ],
-            (Route::Workers, Pane::Inspector) => {
-                &["Tab Workers", "Esc Close", "q Quit", "? Help", "w Wallet"]
-            }
+            (Route::Workers, Pane::Inspector) => &[
+                "Tab Workers",
+                "Esc Close",
+                "h History",
+                "q Quit",
+                "? Help",
+                "w Wallet",
+            ],
             (Route::Workers, _) => &[
                 "Tab Inspector",
+                "↑↓ Rows",
                 "Enter Inspect",
                 "q Quit",
+                "h History",
+                "d Replay",
                 "? Help",
                 "w Wallet",
                 "Esc Back",
             ],
-            (Route::History, Pane::Catalogue) => {
-                &["Tab Chart", "Enter Chart", "q Quit", "v Scope", "? Help"]
-            }
+            (Route::History, Pane::Catalogue) => &[
+                "Tab Chart",
+                "↑↓ Rows",
+                "Enter Chart",
+                "q Quit",
+                "v Scope",
+                "? Help",
+            ],
             (Route::History, _) if app.history_scope == HistoryScope::Worker => &[
                 "Tab Catalogue",
                 "q Quit",
@@ -513,7 +467,9 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     let mut line = String::new();
     for hint in hints {
         let separator = if line.is_empty() { "" } else { "   " };
-        if line.len() + separator.len() + hint.len() > usize::from(body.width.saturating_sub(2)) {
+        if Span::raw(&line).width() + separator.len() + Span::raw(*hint).width()
+            > usize::from(body.width.saturating_sub(2))
+        {
             break;
         }
         line.push_str(separator);
@@ -594,26 +550,6 @@ fn line_items(frame: &mut Frame<'_>, area: Rect, lines: &[&str]) {
     );
 }
 
-fn empty_value_rows(frame: &mut Frame<'_>, area: Rect, labels: &[&str]) {
-    let area = area.inner(Margin::new(1, 0));
-    let [names, values] =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(1)]).areas(area);
-    for (row, label) in (0..names.height).zip(labels) {
-        text(
-            frame,
-            Rect::new(names.x, names.y + row, names.width, 1),
-            *label,
-            MUTED,
-        );
-        text(
-            frame,
-            Rect::new(values.x, values.y + row, values.width, 1),
-            "—",
-            TEXT,
-        );
-    }
-}
-
 fn rule(frame: &mut Frame<'_>, area: Rect) {
     text(frame, area, "─".repeat(usize::from(area.width)), RULE);
 }
@@ -667,7 +603,7 @@ mod tests {
             for (w, h) in [(128, 32), (104, 27), (80, 24), (64, 20)] {
                 let screen = render_text(&app, w, h);
                 assert!(screen.contains(label), "{route:?} {w}×{h}");
-                assert!(screen.contains("SHELL") && screen.contains("q Quit"));
+                assert!(screen.contains("DEMO") && screen.contains("q Quit"));
                 app.overlay = Some(Overlay::Help);
                 assert!(render_text(&app, w, h).contains("Keyboard help"));
                 app.overlay = Some(Overlay::Wallet);

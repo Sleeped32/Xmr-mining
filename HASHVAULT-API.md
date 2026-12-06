@@ -4,6 +4,10 @@ This reference uses the supplied `api.md` request examples and annotations as it
 
 [Official HashVault Monero API documentation](https://hashvault.pro/monero/api)
 
+## M03 fixture capture
+
+The user requested a fresh request for demo data. On 2026-12-06 at 05:55:15 UTC, the capture used the supplied wallet for `GET /wallet/{address}/stats?workers=true&chart=false` and received HTTP 200. The [embedded fixture](src/data/fixtures/hashvault-wallet.json) keeps the displayed values and worker flags from that response. Its names are fixture-local aliases. The raw response and address stay outside the repository. The fixture is a single snapshot, and the app reads it offline. The worker replay is simulated and labelled in the UI.
+
 ## Wallet statistics requests
 
 Use the base URL `https://api.hashvault.pro/v3/monero` and the path `GET /wallet/{address}/stats`. The wallet address is a path parameter. These are the exact query combinations in the supplied notes.

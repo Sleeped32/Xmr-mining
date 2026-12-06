@@ -14,3 +14,7 @@ pub(super) const AMBER: Color = Color::Rgb(255, 211, 137);
 pub(super) fn bold(color: Color) -> Style {
     Style::default().fg(color).add_modifier(Modifier::BOLD)
 }
+
+pub(super) const GREEN: Color = Color::Rgb(119, 219, 176);
+pub(super) const CORAL: Color = Color::Rgb(255, 150, 147);
+pub(super) const SELECTED: Color = Color::Rgb(56, 43, 42);

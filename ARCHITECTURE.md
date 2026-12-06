@@ -1,6 +1,6 @@
 # HashVaultTUI architecture
 
-M02 implements the interactive shell and design system. The [design](UI-DESIGN.md) controls the screen structure, input, and presentation. The panels display unloaded states until M03 introduces demo data.
+M03 populates the M02 shell from an embedded wallet capture and a deterministic replay. The [design](UI-DESIGN.md) controls the screen structure, input, and presentation.
 
 ## Ownership and data flow
 
@@ -37,7 +37,9 @@ These are proposed model shapes and units for demo data. Rust identifiers can fo
 | History chart | Mode, range, source, window start/end in UTC milliseconds, and ordered timestamped optional H/s samples. Use present points for cursor selection. The fixture can declare coverage gaps explicitly. Provider-specific cadence and sparse-series gap detection belong to an independently verified mapping. |
 | Selection and navigation | Store worker IDs per mode and cursor timestamps per chart mode/range. Rows and pixel/cell offsets are derived against the current data and viewport. When a remembered selection cannot be displayed, use the fallback in the design. |
 
-The primary fixture plays an online worker, the same worker still present with an offline flag and a nonzero rate, and a complete later response that omits it. The local catalogue retains its earlier observations through the transition. Include a failed or incomplete refresh between complete responses, an empty complete response, and a worker reporting again after a gap. The UI phase uses deterministic in-memory fixtures. Include an empty zero-valued solo mode, long worker names and a fleet large enough to scroll, missing scalar data, absent and stale sections, and zero-, one-, sparse- and dense-point charts. A test can pass an explicit clock value. The first implementation needs a fixture refresh interval and an age-display cadence driven by the UI. Choose a demo-only stale interval in M03 and test the boundary. Keep any future provider timers and rate-limit handling outside the UI.
+The initial demo loads the [anonymised HashVault snapshot](src/data/fixtures/hashvault-wallet.json). A manual 30-second replay step simulates an offline flag with a nonzero rate, a failed refresh, omission, a complete empty response, reappearance, a separate cold-start roster, and a dense long-name fleet. The replay distinguishes an explicit failure from the 60-second age threshold and steps a virtual clock rather than a wall-clock poller. The recorded catalogue appends an observation on each complete response for workers it contains. The cold-start scene has its own empty roster and preserves the playback archive. Resetting the replay starts again from the capture.
+
+Current-roster and archive selection are independent and keyed by fixture worker alias per mode. The UI presents the latest recorded observation per worker. Time-series drawing and cursor selection follow in M04.
 
 ## Kitty rendering
 
