@@ -17,6 +17,8 @@ Run in an interactive terminal such as Kitty. Use `1`, `2`, or `3` to switch rou
 
 Focus the chart to use `[` / `]` for range and `←` / `→` for individual samples. Kitty graphics start automatically after a successful capability check. Set `HASHVAULT_TUI_GRAPHICS=cell` for the Braille plot or `HASHVAULT_TUI_GRAPHICS=ascii` for ASCII plot marks.
 
+Press `/` in Workers or Worker History to edit a case-insensitive name filter. Press Enter to apply, Esc to cancel, or Ctrl+U then Enter to clear. To find a worker that has disappeared from the reported roster, open History with `3`, use `v` to switch to Worker History if needed, and Tab to the catalogue or picker. Select the worker and press Enter to inspect its local samples.
+
 The header and chart each show their capture time. The replay badge identifies simulated roster transitions, and worker names are fixture aliases. Run `cargo test --locked --offline` for state and layout checks and `python3 tests/pty_shell.py` after building for terminal lifecycle checks on Linux.
 
 ## Project documents

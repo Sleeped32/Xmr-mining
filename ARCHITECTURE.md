@@ -42,6 +42,8 @@ The initial demo loads the [anonymised HashVault snapshot](src/data/fixtures/has
 
 Current-roster and archive selection are independent and keyed by fixture worker alias per mode. Wallet plots use the embedded `stats` chart responses and retain separate cursors per mode and range. Their time window includes every provider bucket and leaves the tail blank up to capture time. Worker plots use that worker's recorded observations and retain their own range and cursor. Both plot elapsed time and preserve gaps and true zeroes. See the [capture evidence](HASHVAULT-API.md#m04-chart-capture).
 
+The app owns each list's applied name filter and the active edit draft. The compact archive picker and the wide catalogue share one pane and selected identity. The archive reads recorded observations independently of the current roster, which supplies the membership status shown beside each identity.
+
 ## Kitty rendering
 
 - M02 uses Ratatui 0.29.0 and Crossterm 0.28.1 for text rendering and terminal events. Use Ratatui's buffer model for the whole ordinary UI, with chart labels, status and selection kept in the frame. Resolve dependencies and terminal modes in M02. The planned input uses ordinary keys with no enhanced keyboard protocol requirement. [Ratatui rendering and buffers](https://ratatui.rs/concepts/rendering/under-the-hood/)

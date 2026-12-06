@@ -43,7 +43,8 @@ pub(crate) fn render(
         if profile == Profile::Stacked { 1 } else { 2 },
         0,
     ));
-    let modal = app.overlay.is_some() || app.inspector_overlay(profile);
+    let picker = app.archive_picker(profile);
+    let modal = app.overlay.is_some() || app.inspector_overlay(profile) || picker;
     let plot = match app.route {
         Route::Overview => overview(frame, body, app, profile, cell_style),
         Route::Workers => {
@@ -59,6 +60,10 @@ pub(crate) fn render(
         let region = layout::centered(area, 66, 16);
         frame.render_widget(Clear, region);
         panels::inspector(frame, region, app, true);
+    } else if picker {
+        let region = layout::centered(area, area.width.saturating_sub(4).min(76), 16);
+        frame.render_widget(Clear, region);
+        panels::catalogue(frame, region, app, true, true);
     }
     if modal { None } else { plot }
 }
@@ -267,18 +272,21 @@ fn overview(
 fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal: bool) {
     let [_, summary, _, body] = Layout::vertical([
         Constraint::Length(1),
-        Constraint::Length(3),
+        Constraint::Length(4),
         Constraint::Length(1),
         Constraint::Min(0),
     ])
     .areas(area);
     let summary = panel(frame, summary, "Current fleet", TEXT, false);
+    let [status, filter] =
+        Layout::vertical([Constraint::Length(1); 2]).areas(summary.inner(Margin::new(1, 0)));
     text(
         frame,
-        summary.inner(Margin::new(1, 0)),
+        status,
         format!("{}   {}", panels::fleet(app), panels::fleet_breakdown(app)),
         MUTED,
     );
+    panels::filter_row(frame, filter, app.roster_query(), app.filter_draft());
     if profile == Profile::Wide {
         let [roster, details] =
             Layout::horizontal([Constraint::Percentage(61), Constraint::Percentage(39)])
@@ -349,21 +357,21 @@ fn history(
         );
     }
 
-    let [catalogue, plot] = if profile == Profile::Wide {
-        Layout::horizontal([Constraint::Length(37), Constraint::Min(0)])
+    let plot = if profile == Profile::Wide {
+        let [catalogue, plot] = Layout::horizontal([Constraint::Length(40), Constraint::Min(0)])
             .spacing(1)
-            .areas(body)
+            .areas(body);
+        panels::catalogue(
+            frame,
+            catalogue,
+            app,
+            app.focus() == Pane::Catalogue && app.overlay.is_none(),
+            false,
+        );
+        plot
     } else {
-        Layout::vertical([Constraint::Length(4), Constraint::Min(0)])
-            .spacing(1)
-            .areas(body)
+        body
     };
-    panels::catalogue(
-        frame,
-        catalogue,
-        app,
-        app.focus() == Pane::Catalogue && app.overlay.is_none(),
-    );
     render_chart(
         frame,
         plot,
@@ -397,7 +405,16 @@ fn render_chart(
             CYAN,
         ),
     };
-    let inside = panel(frame, area, title, accent, focused);
+    let title = if scope == HistoryScope::Worker {
+        let budget = area.width.saturating_sub(12 + title.len() as u16);
+        app.selected_history().map_or_else(
+            || title.to_owned(),
+            |name| format!("{title} · {}", panels::elide(name, budget)),
+        )
+    } else {
+        title.to_owned()
+    };
+    let inside = panel(frame, area, &title, accent, focused);
     let readout_rows =
         u16::from(focused && !separate_readout && inside.height >= 5 && sample.is_some());
     let [bar, body, readout] = Layout::vertical([
@@ -437,7 +454,12 @@ fn render_chart(
         cell_style,
     );
     if plot.is_none() {
-        let message = if scope == HistoryScope::Worker && series.points.is_empty() {
+        let message = if scope == HistoryScope::Worker
+            && app.selected_history().is_none()
+            && !app.demo.records(app.mode).is_empty()
+        {
+            "Select a recorded worker"
+        } else if scope == HistoryScope::Worker && series.points.is_empty() {
             "No local history yet"
         } else {
             "No samples in this range"
@@ -498,6 +520,7 @@ fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) 
                     "[ / ]    Chart range    ← / →    Inspect samples",
                     "w    Wallet",
                     "↑ / ↓    Select row    h    Worker history",
+                    "/    Filter Workers or Worker History",
                     "d    Next demo step    r    Reset API capture",
                     "Esc    Close or go back    q / Ctrl+C    Quit",
                 ],
@@ -532,10 +555,21 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
         "w Wallet",
         "[ ] Range",
     ];
-    let hints: &[&str] = if app.overlay.is_some() {
+    let hints: &[&str] = if app.filter_draft().is_some() {
+        &["Enter Apply", "Esc Cancel", "Ctrl+U Clear", "Ctrl+C Quit"]
+    } else if app.overlay.is_some() {
         &["Esc Close", "q Quit"]
     } else if app.inspector_overlay(profile) {
-        &["Esc Close", "h History", "q Quit"]
+        &["Esc Close", "h History", "/ Filter", "q Quit"]
+    } else if app.archive_picker(profile) {
+        &[
+            "Tab Chart",
+            "↑↓ Rows",
+            "Enter Chart",
+            "/ Filter",
+            "Esc",
+            "q Quit",
+        ]
     } else {
         match (app.route, app.focus()) {
             (Route::Overview, Pane::Roster | Pane::Inspector | Pane::Catalogue) => &roster_hints,
@@ -552,14 +586,19 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
                 "Tab Workers",
                 "Esc Close",
                 "h History",
+                "/ Filter",
                 "q Quit",
                 "? Help",
                 "w Wallet",
+            ],
+            (Route::Workers, _) if app.selected_worker().is_none() => &[
+                "/ Filter", "m Mode", "Esc Back", "q Quit", "d Replay", "? Help",
             ],
             (Route::Workers, _) => &[
                 "Tab Inspector",
                 "↑↓ Rows",
                 "Enter Inspect",
+                "/ Filter",
                 "q Quit",
                 "h History",
                 "d Replay",
@@ -571,14 +610,20 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
                 "Tab Chart",
                 "↑↓ Rows",
                 "Enter Chart",
+                "/ Filter",
                 "q Quit",
                 "v Scope",
                 "? Help",
             ],
             (Route::History, _) if app.history_scope == HistoryScope::Worker => &[
-                "Tab Catalogue",
+                if profile == Profile::Wide {
+                    "Tab Catalogue"
+                } else {
+                    "Tab Picker"
+                },
                 "←→ Sample",
                 "q Quit",
+                "/ Filter",
                 "[ ] Range",
                 "v Scope",
                 "? Help",

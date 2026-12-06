@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) use crate::data::Range;
 
@@ -56,6 +57,11 @@ enum ChartKey {
     Worker(Mode, Range, String),
 }
 
+struct FilterEdit {
+    draft: String,
+    previous_focus: Pane,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Response {
     Quit,
@@ -70,7 +76,11 @@ pub(crate) struct App {
     pub(crate) overlay: Option<Overlay>,
     pub(crate) demo: Demo,
     selected_worker: [Option<String>; 2],
+    selected_filtered_worker: [Option<String>; 2],
     selected_history: [Option<String>; 2],
+    worker_filter: [String; 2],
+    archive_filter: [String; 2],
+    filter_edit: Option<FilterEdit>,
     overview_focus: Pane,
     workers_focus: Pane,
     worker_history_focus: Pane,
@@ -89,7 +99,11 @@ impl App {
             overlay: None,
             demo,
             selected_worker: [None, None],
+            selected_filtered_worker: [None, None],
             selected_history: [None, None],
+            worker_filter: Default::default(),
+            archive_filter: Default::default(),
+            filter_edit: None,
             overview_focus: Pane::Roster,
             workers_focus: Pane::Roster,
             worker_history_focus: Pane::Catalogue,
@@ -103,7 +117,7 @@ impl App {
     }
 
     pub(crate) fn selected_worker(&self) -> Option<&Worker> {
-        let name = self.selected_worker[self.mode.index()].as_deref()?;
+        let name = self.current_worker_selection().as_deref()?;
         self.demo
             .roster(self.mode)
             .rows()
@@ -115,53 +129,94 @@ impl App {
         self.selected_history[self.mode.index()].as_deref()
     }
 
-    fn sync_selections(&mut self) {
-        if self.demo.awaiting_first_response() {
-            return;
+    pub(crate) fn roster_query(&self) -> &str {
+        if self.route == Route::Workers {
+            &self.worker_filter[self.mode.index()]
+        } else {
+            ""
         }
+    }
+
+    fn current_worker_selection(&self) -> &Option<String> {
+        let index = self.mode.index();
+        if self.roster_query().is_empty() {
+            &self.selected_worker[index]
+        } else {
+            &self.selected_filtered_worker[index]
+        }
+    }
+
+    pub(crate) fn roster_rows(&self) -> impl Iterator<Item = &Worker> {
+        let query = self.roster_query().to_lowercase();
+        self.demo
+            .roster(self.mode)
+            .rows()
+            .iter()
+            .filter(move |row| matches_query(&row.name, &query))
+    }
+
+    pub(crate) fn archive_query(&self) -> &str {
+        &self.archive_filter[self.mode.index()]
+    }
+
+    pub(crate) fn archive_names(&self) -> impl Iterator<Item = &str> {
+        let query = self.archive_query().to_lowercase();
+        self.demo
+            .records(self.mode)
+            .iter()
+            .map(|row| row.name.as_str())
+            .filter(move |name| matches_query(name, &query))
+    }
+
+    fn sync_selections(&mut self) {
         for mode in Mode::ALL {
-            let roster = self.demo.roster(mode);
-            let selected = &mut self.selected_worker[mode.index()];
-            if !roster
-                .rows()
-                .iter()
-                .any(|worker| Some(worker.name.as_str()) == selected.as_deref())
-            {
-                if mode == self.mode && selected.is_some() {
+            let index = mode.index();
+            if !self.demo.awaiting_first_response() {
+                let names = self
+                    .demo
+                    .roster(mode)
+                    .rows()
+                    .iter()
+                    .map(|row| row.name.as_str());
+                let query = self.worker_filter[index].to_lowercase();
+                let changed = reconcile_selection(&mut self.selected_worker[index], names.clone());
+                let changed_filtered = reconcile_selection(
+                    &mut self.selected_filtered_worker[index],
+                    names.filter(|name| matches_query(name, &query)),
+                );
+                let inspector_changed = if query.is_empty() {
+                    changed
+                } else {
+                    changed_filtered
+                };
+                if mode == self.mode && inspector_changed {
                     self.workers_focus = Pane::Roster;
                 }
-                *selected = roster.rows().first().map(|worker| worker.name.clone());
             }
-            let selected = &mut self.selected_history[mode.index()];
-            if !roster
-                .records
-                .iter()
-                .any(|worker| Some(worker.name.as_str()) == selected.as_deref())
-            {
-                *selected = roster.records.first().map(|worker| worker.name.clone());
-            }
+            let query = self.archive_filter[index].to_lowercase();
+            reconcile_selection(
+                &mut self.selected_history[index],
+                self.demo
+                    .records(mode)
+                    .iter()
+                    .map(|row| row.name.as_str())
+                    .filter(|name| matches_query(name, &query)),
+            );
         }
     }
 
     fn move_selection(&mut self, down: bool) -> Response {
-        let roster = self.demo.roster(self.mode);
         let index = self.mode.index();
         let (names, selected) = match self.focus() {
             Pane::Roster => (
-                roster
-                    .rows()
-                    .iter()
-                    .map(|worker| worker.name.as_str())
+                self.roster_rows()
+                    .map(|row| row.name.as_str())
                     .collect::<Vec<_>>(),
-                &mut self.selected_worker[index],
+                self.current_worker_selection(),
             ),
             Pane::Catalogue => (
-                roster
-                    .records
-                    .iter()
-                    .map(|worker| worker.name.as_str())
-                    .collect::<Vec<_>>(),
-                &mut self.selected_history[index],
+                self.archive_names().collect::<Vec<_>>(),
+                &self.selected_history[index],
             ),
             _ => return Response::Unchanged,
         };
@@ -179,7 +234,14 @@ impl App {
         if next == current {
             return Response::Unchanged;
         }
-        *selected = Some(names[next].to_owned());
+        let choice = Some(names[next].to_owned());
+        match self.focus() {
+            Pane::Catalogue => self.selected_history[index] = choice,
+            Pane::Roster if !self.roster_query().is_empty() => {
+                self.selected_filtered_worker[index] = choice
+            }
+            _ => self.selected_worker[index] = choice,
+        }
         Response::Redraw
     }
 
@@ -187,16 +249,81 @@ impl App {
         let Some(name) = self.selected_worker().map(|worker| worker.name.clone()) else {
             return Response::Unchanged;
         };
+        if !matches_query(&name, &self.archive_query().to_lowercase()) {
+            self.archive_filter[self.mode.index()].clear();
+        }
         self.selected_history[self.mode.index()] = Some(name);
         self.history_scope = HistoryScope::Worker;
         self.worker_history_focus = Pane::Chart;
         self.switch(Route::History)
     }
 
+    pub(crate) fn filter_draft(&self) -> Option<&str> {
+        self.filter_edit.as_ref().map(|edit| edit.draft.as_str())
+    }
+
+    fn start_filter(&mut self) -> Response {
+        let (query, focus) = if self.route == Route::Workers {
+            (self.roster_query(), Pane::Roster)
+        } else {
+            (self.archive_query(), Pane::Catalogue)
+        };
+        self.filter_edit = Some(FilterEdit {
+            previous_focus: self.focus(),
+            draft: query.to_owned(),
+        });
+        self.set_filter_focus(focus);
+        Response::Redraw
+    }
+
+    fn set_filter_focus(&mut self, pane: Pane) {
+        if self.route == Route::Workers {
+            self.workers_focus = pane;
+        } else {
+            self.worker_history_focus = pane;
+        }
+    }
+
+    fn filter_key(&mut self, key: KeyEvent) -> Response {
+        let edit = self.filter_edit.as_mut().expect("filter edit is active");
+        match (key.code, key.modifiers) {
+            (KeyCode::Char('u'), KeyModifiers::CONTROL) => edit.draft.clear(),
+            (KeyCode::Backspace, KeyModifiers::NONE) => {
+                if let Some((pos, _)) = edit.draft.grapheme_indices(true).next_back() {
+                    edit.draft.truncate(pos);
+                }
+            }
+            (KeyCode::Char(c), KeyModifiers::NONE | KeyModifiers::SHIFT) if !c.is_control() => {
+                edit.draft.push(c)
+            }
+            (KeyCode::Enter, KeyModifiers::NONE) => {
+                let query = self.filter_edit.take().unwrap().draft.trim().to_owned();
+                let index = self.mode.index();
+                if self.route == Route::Workers {
+                    if !query.is_empty() {
+                        self.selected_filtered_worker[index] =
+                            self.current_worker_selection().clone();
+                    }
+                    self.worker_filter[index] = query;
+                } else {
+                    self.archive_filter[index] = query;
+                }
+                self.sync_selections();
+            }
+            (KeyCode::Esc, KeyModifiers::NONE) => {
+                let edit = self.filter_edit.take().unwrap();
+                self.set_filter_focus(edit.previous_focus);
+            }
+            _ => return Response::Unchanged,
+        }
+        Response::Redraw
+    }
+
     pub(crate) fn focus(&self) -> Pane {
         match (self.route, self.history_scope) {
             (Route::Overview, _) => self.overview_focus,
-            (Route::Workers, _) => self.workers_focus,
+            (Route::Workers, _) if self.selected_worker().is_some() => self.workers_focus,
+            (Route::Workers, _) => Pane::Roster,
             (Route::History, HistoryScope::Wallet) => Pane::Chart,
             (Route::History, HistoryScope::Worker) => self.worker_history_focus,
         }
@@ -271,28 +398,44 @@ impl App {
     }
 
     pub(crate) fn inspector_overlay(&self, profile: Profile) -> bool {
-        self.route == Route::Workers
-            && self.workers_focus == Pane::Inspector
-            && profile != Profile::Wide
+        self.route == Route::Workers && self.focus() == Pane::Inspector && profile != Profile::Wide
+    }
+
+    pub(crate) fn archive_picker(&self, profile: Profile) -> bool {
+        self.uses_worker_history() && self.focus() == Pane::Catalogue && profile != Profile::Wide
     }
 
     pub(crate) fn handle_key(&mut self, key: KeyEvent, profile: Profile) -> Response {
         let code = key.code;
         if (code == KeyCode::Char('c') && key.modifiers == KeyModifiers::CONTROL)
-            || (code == KeyCode::Char('q') && key.modifiers.is_empty())
+            || (code == KeyCode::Char('q')
+                && key.modifiers.is_empty()
+                && (self.filter_edit.is_none() || profile == Profile::BelowMinimum))
         {
             return Response::Quit;
         }
-        if profile == Profile::BelowMinimum
-            || !(key.modifiers.is_empty()
-                || (key.modifiers == KeyModifiers::SHIFT
-                    && matches!(code, KeyCode::BackTab | KeyCode::Tab | KeyCode::Char('?'))))
+        if profile == Profile::BelowMinimum {
+            return Response::Unchanged;
+        }
+        if self.filter_edit.is_some() {
+            return self.filter_key(key);
+        }
+        if !(key.modifiers.is_empty()
+            || (key.modifiers == KeyModifiers::SHIFT
+                && matches!(
+                    code,
+                    KeyCode::BackTab | KeyCode::Tab | KeyCode::Char('?' | '/')
+                )))
         {
             return Response::Unchanged;
         }
+
         if self.overlay.is_some() || self.inspector_overlay(profile) {
             if self.overlay.is_none() && code == KeyCode::Char('h') {
                 return self.open_worker_history();
+            }
+            if self.overlay.is_none() && code == KeyCode::Char('/') {
+                return self.start_filter();
             }
             if code == KeyCode::Esc {
                 if self.overlay.take().is_none() {
@@ -301,6 +444,14 @@ impl App {
                 return Response::Redraw;
             }
             return Response::Unchanged;
+        }
+        if self.archive_picker(profile) {
+            return match code {
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Tab | KeyCode::BackTab => self.enter(),
+                KeyCode::Up | KeyCode::Down => self.move_selection(code == KeyCode::Down),
+                KeyCode::Char('/') => self.start_filter(),
+                _ => Response::Unchanged,
+            };
         }
 
         match code {
@@ -313,6 +464,9 @@ impl App {
                 self.move_chart_selection(code == KeyCode::Right)
             }
             KeyCode::Up | KeyCode::Down => self.move_selection(code == KeyCode::Down),
+            KeyCode::Char('/') if self.route == Route::Workers || self.uses_worker_history() => {
+                self.start_filter()
+            }
             KeyCode::Char('h') if matches!(self.focus(), Pane::Roster | Pane::Inspector) => {
                 self.open_worker_history()
             }
@@ -329,9 +483,7 @@ impl App {
                 self.sync_selections();
                 Response::Redraw
             }
-            KeyCode::Esc
-                if self.route == Route::Workers && self.workers_focus == Pane::Inspector =>
-            {
+            KeyCode::Esc if self.route == Route::Workers && self.focus() == Pane::Inspector => {
                 self.workers_focus = Pane::Roster;
                 Response::Redraw
             }
@@ -393,7 +545,9 @@ impl App {
             (Route::Overview, Pane::Chart) => self.overview_focus = Pane::Roster,
             (Route::Overview, _) => self.overview_focus = Pane::Chart,
             (Route::Workers, Pane::Inspector) => self.workers_focus = Pane::Roster,
-            (Route::Workers, _) => self.workers_focus = Pane::Inspector,
+            (Route::Workers, _) if self.selected_worker().is_some() => {
+                self.workers_focus = Pane::Inspector
+            }
             (Route::History, Pane::Catalogue) => self.worker_history_focus = Pane::Chart,
             (Route::History, _) if self.uses_worker_history() => {
                 self.worker_history_focus = Pane::Catalogue;
@@ -410,14 +564,21 @@ impl App {
                 self.switch(Route::History)
             }
             (Route::Overview, _) => {
-                self.workers_focus = if self.selected_worker().is_some() {
-                    Pane::Inspector
-                } else {
-                    Pane::Roster
-                };
+                self.workers_focus =
+                    if let Some(name) = self.selected_worker().map(|row| row.name.clone()) {
+                        let index = self.mode.index();
+                        if matches_query(&name, &self.worker_filter[index].to_lowercase()) {
+                            self.selected_filtered_worker[index] = Some(name);
+                        } else {
+                            self.worker_filter[index].clear();
+                        }
+                        Pane::Inspector
+                    } else {
+                        Pane::Roster
+                    };
                 self.switch(Route::Workers)
             }
-            (Route::Workers, Pane::Roster) => {
+            (Route::Workers, Pane::Roster) if self.selected_worker().is_some() => {
                 self.workers_focus = Pane::Inspector;
                 Response::Redraw
             }
@@ -434,6 +595,22 @@ impl App {
     }
 }
 
+fn matches_query(name: &str, query: &str) -> bool {
+    query.is_empty() || name.to_lowercase().contains(query)
+}
+
+fn reconcile_selection<'a>(
+    selected: &mut Option<String>,
+    mut names: impl Iterator<Item = &'a str>,
+) -> bool {
+    let first = names.next();
+    if first == selected.as_deref() || names.any(|name| Some(name) == selected.as_deref()) {
+        return false;
+    }
+    *selected = first.map(str::to_owned);
+    true
+}
+
 #[cfg(test)]
 impl Default for App {
     fn default() -> Self {
@@ -447,6 +624,126 @@ mod tests {
 
     fn key(app: &mut App, code: KeyCode) -> Response {
         app.handle_key(KeyEvent::new(code, KeyModifiers::NONE), Profile::Wide)
+    }
+
+    fn type_keys(app: &mut App, keys: &str) {
+        for character in keys.chars() {
+            let modifiers = if character.is_uppercase() {
+                KeyModifiers::SHIFT
+            } else {
+                KeyModifiers::NONE
+            };
+            assert_ne!(
+                app.handle_key(
+                    KeyEvent::new(KeyCode::Char(character), modifiers),
+                    Profile::Wide
+                ),
+                Response::Quit
+            );
+        }
+    }
+
+    #[test]
+    fn workers_filter_is_transactional_and_leaves_overview_selection_independent() {
+        let mut app = App::default();
+        type_keys(&mut app, "2/WORKER-02");
+        assert_eq!(app.selected_worker().unwrap().name, "worker-01");
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.selected_worker().unwrap().name, "worker-02");
+        type_keys(&mut app, "/q3?m");
+        key(&mut app, KeyCode::Esc);
+        assert_eq!(
+            (app.route, app.mode, app.overlay),
+            (Route::Workers, Mode::Collective, None)
+        );
+        assert_eq!(app.selected_worker().unwrap().name, "worker-02");
+        type_keys(&mut app, "1");
+        assert_eq!(app.selected_worker().unwrap().name, "worker-01");
+        type_keys(&mut app, "2m");
+        assert!(app.selected_worker().is_none());
+        type_keys(&mut app, "m");
+        assert_eq!(app.selected_worker().unwrap().name, "worker-02");
+        type_keys(&mut app, "/");
+        app.handle_key(
+            KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            Profile::Wide,
+        );
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.selected_worker().unwrap().name, "worker-01");
+        type_keys(&mut app, "1");
+        assert_eq!(app.selected_worker().unwrap().name, "worker-01");
+    }
+
+    #[test]
+    fn escape_leaves_workers_when_an_empty_mode_has_no_inspector() {
+        let mut app = App::default();
+        type_keys(&mut app, "2");
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.focus(), Pane::Inspector);
+        type_keys(&mut app, "m");
+        assert_eq!(app.focus(), Pane::Roster);
+        key(&mut app, KeyCode::Esc);
+        assert_eq!(app.route, Route::Overview);
+    }
+
+    #[test]
+    fn archive_filter_opens_omitted_worker_and_history_survives_unavailable_roster() {
+        let mut app = App::default();
+        type_keys(&mut app, "ddd3v/02");
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.selected_history(), Some("worker-02"));
+        type_keys(&mut app, "/");
+        key(&mut app, KeyCode::Backspace);
+        type_keys(&mut app, "1");
+        key(&mut app, KeyCode::Enter);
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.focus(), Pane::Chart);
+        assert_eq!(app.selected_history(), Some("worker-01"));
+        let sample = app.chart(HistoryScope::Worker).1.unwrap();
+        assert_eq!((sample.rate, sample.offline), (Some(5_950), Some(true)));
+        key(&mut app, KeyCode::Left);
+        assert_eq!(
+            app.chart(HistoryScope::Worker).1.unwrap().offline,
+            Some(false)
+        );
+        type_keys(&mut app, "ddd");
+        assert!(app.selected_worker().is_none());
+        assert_eq!(
+            app.chart(HistoryScope::Worker).1.unwrap().offline,
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn history_shortcut_reveals_the_current_worker_hidden_by_the_archive_filter() {
+        let mut app = App::default();
+        type_keys(&mut app, "3v/02");
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(app.selected_history(), Some("worker-02"));
+        type_keys(&mut app, "1h");
+        assert_eq!((app.route, app.focus()), (Route::History, Pane::Chart));
+        assert_eq!(app.selected_history(), Some("worker-01"));
+        assert_eq!(
+            app.archive_names().collect::<Vec<_>>(),
+            ["worker-01", "worker-02"]
+        );
+        assert_eq!(app.chart(HistoryScope::Worker).1.unwrap().rate, Some(5_950));
+    }
+
+    #[test]
+    fn compact_picker_keeps_focus_on_resize_and_escape_returns_to_plot() {
+        let mut app = App::default();
+        type_keys(&mut app, "3v");
+        let press = |app: &mut App, code, profile| app.handle_key(KeyEvent::from(code), profile);
+        assert_eq!(app.focus(), Pane::Catalogue);
+        press(&mut app, KeyCode::Down, Profile::Stacked);
+        assert_eq!(app.selected_history(), Some("worker-02"));
+        press(&mut app, KeyCode::Char('1'), Profile::Stacked);
+        press(&mut app, KeyCode::Enter, Profile::BelowMinimum);
+        assert_eq!((app.route, app.focus()), (Route::History, Pane::Catalogue));
+        press(&mut app, KeyCode::Esc, Profile::Compact);
+        assert_eq!((app.route, app.focus()), (Route::History, Pane::Chart));
+        assert_eq!(app.selected_history(), Some("worker-02"));
     }
 
     #[test]

@@ -189,7 +189,7 @@ impl Column {
     }
 }
 
-fn elide(value: &str, width: u16) -> String {
+pub(super) fn elide(value: &str, width: u16) -> String {
     let width = usize::from(width);
     if Span::raw(value).width() <= width {
         return value.into();
@@ -225,8 +225,7 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
         RosterState::Unavailable => ("Worker data unavailable", AMBER),
     };
     let inside = panel(frame, area, title, color, focused);
-    let rows = roster.rows();
-    if rows.is_empty() {
+    if roster.rows().is_empty() {
         let message = match (status, app.mode) {
             (RosterState::Unavailable, _) => "No complete worker response",
             (RosterState::Stale, _) => "Last complete roster was empty",
@@ -234,6 +233,16 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
             (RosterState::Fresh, Mode::Solo) => "No solo workers reported",
         };
         text(frame, inside.inner(Margin::new(1, 0)), message, color);
+        return;
+    }
+    let rows = app.roster_rows().collect::<Vec<_>>();
+    if rows.is_empty() {
+        text(
+            frame,
+            inside.inner(Margin::new(1, 0)),
+            "No reported workers match",
+            MUTED,
+        );
         return;
     }
 
@@ -257,8 +266,9 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
         &[(42, Name), (22, State), (36, Rate)]
     };
     let [head, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inside);
-    let show_footer =
-        body.height > 1 && (rows.len() > usize::from(body.height) || status == RosterState::Stale);
+    let filtered = !app.roster_query().is_empty();
+    let show_footer = body.height > 1
+        && (rows.len() > usize::from(body.height) || status == RosterState::Stale || filtered);
     let selected = app
         .selected_worker()
         .and_then(|worker| rows.iter().position(|row| row.name == worker.name));
@@ -286,7 +296,7 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
     for (offset, index) in shown.clone().enumerate() {
         let y = body.y + offset as u16;
         let row = Rect::new(body.x, y, body.width, 1);
-        let worker = &rows[index];
+        let worker = rows[index];
         let current = selected == Some(index);
         if current {
             frame.render_widget(Block::default().style(Style::default().bg(SELECTED)), row);
@@ -310,8 +320,12 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
         }
     }
     if show_footer {
-        let line = if status == RosterState::Stale {
-            fleet_breakdown(app)
+        let line = if filtered {
+            format!(
+                "{} · {} reported",
+                match_count(&shown, rows.len()),
+                roster.rows().len()
+            )
         } else {
             format!(
                 "{}–{} of {} reported",
@@ -319,6 +333,13 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
                 shown.end,
                 rows.len()
             )
+        };
+        let line = if status == RosterState::Stale && !filtered && rows.len() <= shown.len() {
+            fleet_breakdown(app)
+        } else if status == RosterState::Stale {
+            format!("{line} · {}", fleet_breakdown(app))
+        } else {
+            line
         };
         text(
             frame,
@@ -331,6 +352,16 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
             line,
             color,
         );
+    }
+}
+
+fn match_count(shown: &std::ops::Range<usize>, total: usize) -> String {
+    if total == 1 {
+        "1 match".into()
+    } else if shown.len() == total {
+        format!("{total} matches")
+    } else {
+        format!("{}–{} of {total} matches", shown.start + 1, shown.end)
     }
 }
 
@@ -480,36 +511,85 @@ fn value_rows(frame: &mut Frame<'_>, area: Rect, values: &[(&str, String)]) {
     }
 }
 
-pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool) {
-    let inside = panel(frame, area, "Recorded workers", TEXT, focused);
+pub(super) fn filter_row(frame: &mut Frame<'_>, area: Rect, query: &str, draft: Option<&str>) {
+    let label = "Name filter  ";
+    let available = area.width.saturating_sub(label.len() as u16);
+    let (value, color) = if let Some(draft) = draft {
+        let mut start = draft.len();
+        let mut width = 1;
+        for (offset, grapheme) in draft.grapheme_indices(true).rev() {
+            width += Span::raw(grapheme).width();
+            if width > usize::from(available) {
+                break;
+            }
+            start = offset;
+        }
+        (format!("{}▏", &draft[start..]), CYAN)
+    } else if query.is_empty() {
+        ("All".into(), MUTED)
+    } else {
+        (elide(query, available), TEXT)
+    };
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(label, Style::default().fg(MUTED)),
+            Span::styled(value, bold(color)),
+        ])),
+        area,
+    );
+}
+
+pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool, picker: bool) {
+    let title = if picker {
+        "Archive picker"
+    } else {
+        "Recorded workers"
+    };
+    let inside = panel(frame, area, title, TEXT, focused);
+    let [filter, body] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inside);
+    filter_row(
+        frame,
+        filter.inner(Margin::new(1, 0)),
+        app.archive_query(),
+        app.filter_draft(),
+    );
     let roster = app.demo.roster(app.mode);
-    if roster.records.is_empty() {
-        text(
-            frame,
-            inside.inner(Margin::new(1, 0)),
-            "No local history yet",
-            MUTED,
-        );
+    let names = app.archive_names().collect::<Vec<_>>();
+    if names.is_empty() {
+        let message = if app.demo.records(app.mode).is_empty() {
+            "No local history yet"
+        } else {
+            "No recorded workers match"
+        };
+        text(frame, body.inner(Margin::new(1, 0)), message, MUTED);
         return;
     }
-    let selected = roster
-        .records
+    let selected = names
         .iter()
-        .position(|record| Some(record.name.as_str()) == app.selected_history());
-    for (offset, index) in
-        visible_window(roster.records.len(), selected.unwrap_or(0), inside.height).enumerate()
-    {
-        let record = &roster.records[index];
-        let row = Rect::new(inside.x, inside.y + offset as u16, inside.width, 1);
+        .position(|&name| Some(name) == app.selected_history());
+    let show_count = body.height > 1
+        && (names.len() > usize::from(body.height) || !app.archive_query().is_empty());
+    let shown = visible_window(
+        names.len(),
+        selected.unwrap_or(0),
+        body.height - u16::from(show_count),
+    );
+    for (offset, index) in shown.clone().enumerate() {
+        let worker_name = names[index];
+        let row = Rect::new(body.x, body.y + offset as u16, body.width, 1);
         if selected == Some(index) {
             frame.render_widget(Block::default().style(Style::default().bg(SELECTED)), row);
+            if focused {
+                text(frame, Rect::new(row.x, row.y, 1, 1), "▏", CYAN);
+            }
         }
         let (label, color) = if roster.state(app.demo.now_ms()) != RosterState::Fresh {
             ("Current status unknown", AMBER)
         } else if let Some(worker) = roster
             .rows()
             .iter()
-            .find(|worker| worker.name == record.name)
+            .find(|worker| worker.name == worker_name)
         {
             let text = match worker.offline {
                 Some(true) => "Reported offline",
@@ -520,15 +600,29 @@ pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
         } else {
             ("No longer reported", AMBER)
         };
-        let [name, state] = Layout::horizontal([Constraint::Min(0), Constraint::Length(21)])
+        let [name, state] = Layout::horizontal([Constraint::Min(0), Constraint::Length(22)])
             .areas(row.inner(Margin::new(1, 0)));
         text(
             frame,
             name,
-            elide(&record.name, name.width.saturating_sub(1)),
+            elide(worker_name, name.width.saturating_sub(1)),
             TEXT,
         );
         text(frame, state, label, color);
+    }
+    if show_count {
+        let count = if app.archive_query().is_empty() {
+            format!(
+                "{}–{} of {} recorded",
+                shown.start + 1,
+                shown.end,
+                names.len()
+            )
+        } else {
+            match_count(&shown, names.len())
+        };
+        let row = Rect::new(body.x, body.bottom() - 1, body.width, 1).inner(Margin::new(1, 0));
+        text(frame, row, count, MUTED);
     }
 }
 

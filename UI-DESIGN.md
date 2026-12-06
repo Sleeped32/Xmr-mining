@@ -59,7 +59,7 @@ At 64 × 20 use three shell rows, a three-row hero, a six-row chart, a one-row w
 | Key | Action |
 | --- | --- |
 | `1` / `2` / `3` | Open Overview / Workers / History and restore that view's focus and valid selection. |
-| `Tab` / `Shift+Tab` | Cycle available panes. Overview alternates worker table and plot. Worker History alternates catalogue and plot. Overlay focus stays inside the overlay. |
+| `Tab` / `Shift+Tab` | Cycle available panes. Overview alternates worker table and plot. Worker History alternates catalogue and plot, opening the picker in compact and stacked layouts. While a filter is being edited, the editor keeps focus. |
 | `↑` / `↓` | Move through the focused live roster or recorded catalogue, or scroll an open compact overlay. |
 | `←` / `→` | Inspect the previous or next available point when the plot is focused. |
 | `[` / `]` | Choose 24h, 7d, or 30d, bounded at both ends. Preserve wallet range per mode and local chart range per selected worker. |
@@ -67,13 +67,15 @@ At 64 × 20 use three shell rows, a three-row hero, a six-row chart, a one-row w
 | `h` / `v` | Open local History for the selected current worker, or switch Wallet/Worker history when already on the History tab. |
 | `m` | Switch Collective/Solo. Revenue is wallet-wide. Restore the applicable worker selection for the new mode. |
 | `w` / `?` | Open wallet and share details or key help. |
-| `/` | Edit a name filter in Workers and in the Worker History catalogue. Enter applies the query, Escape reverts edits, and an empty query clears it. |
+| `/` | Edit a name filter in Workers or Worker History. Enter applies a case-insensitive substring match, Escape cancels the draft, and Ctrl+U clears the draft. Apply an empty query to show all names. |
 | `Esc` | Cancel editing, dismiss an overlay or inspector, or return to Overview. |
 | `q` / `Ctrl+C` | Quit and restore the terminal. Printable shortcuts remain literal text while editing a filter. |
 
 The footer names the destination of the Tab key and the arrow/Enter action for the active pane. Fit these hints ahead of secondary shortcuts at narrow sizes. Preserve the underlying row or sample selection when focus moves. At the minimum retain Tab, the active arrows, Enter, and quit. Restore the prior focus and selection after a below-minimum resize. Use the same pane identity when a split panel becomes an overlay.
 
 Overview starts with its worker table focused. Sort live rows by reported offline, unknown, and then reported online, with case-insensitive name ordering. Retain a valid worker selection by identity. If a complete refresh removes it, select the first remaining visible row or clear selection and close its current inspector. The history catalogue and selected historical worker are independent of live roster membership.
+
+Workers and Worker History remember their filters independently for each mining mode. Filtering Workers leaves the Overview list and fleet totals intact. The `h` shortcut opens the selected worker's local chart and clears an archive filter that would hide that worker. At compact sizes, Escape closes the picker and returns to the chart.
 
 ## Status and layout acceptance
 

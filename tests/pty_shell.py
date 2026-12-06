@@ -65,10 +65,15 @@ class ShellTest(unittest.TestCase):
         self.pending.extend(chunk)
         return bool(chunk)
 
-    def wait_for(self, text: str) -> None:
+    def wait_for(self, text: str, *, compact: bool = False) -> None:
+        expected = text.encode()
+        if compact:
+            # Ratatui's incremental updates can reuse spaces already on the screen.
+            expected = expected.replace(b" ", b"")
         deadline = time.monotonic() + 4
         while time.monotonic() < deadline:
-            if text.encode() in CONTROL.sub(b"", self.pending):
+            visible = CONTROL.sub(b"", self.pending)
+            if expected in (visible.replace(b" ", b"") if compact else visible):
                 self.pending.clear()
                 return
             if not self.read_ready(0.05) and self.child.poll() is not None:
@@ -112,6 +117,46 @@ class ShellTest(unittest.TestCase):
             self.assertNotIn(b"\x1b_G", self.output)
         os.write(self.master, b"\t")
         self.wait_for("Sample")
+        os.write(self.master, b"q")
+        self.assert_restored(0)
+
+    def test_workers_filter_applies_cancels_and_clears_from_the_keyboard(self) -> None:
+        os.write(self.master, b"2/")
+        self.wait_for("Enter Apply")
+        os.write(self.master, b"WORKER-02\r")
+        self.wait_for("1 match", compact=True)
+        os.write(self.master, b"/\x15q3?")
+        self.wait_for("q3?")
+        os.write(self.master, b"\x1b")
+        self.wait_for("WORKER-02")
+        os.write(self.master, b"/\x15missing\r")
+        self.wait_for("No reported workers match")
+        os.write(self.master, b"/\x15\r")
+        self.wait_for("worker-01")
+        os.write(self.master, b"q")
+        self.assert_restored(0)
+
+    def test_compact_archive_filter_recovers_draft_and_opens_omitted_worker(self) -> None:
+        os.write(self.master, b"ddd")
+        self.wait_for("Worker omitted")
+        self.resize(64, 20)
+        self.wait_for("Enter Inspect")
+        os.write(self.master, b"3v")
+        self.wait_for("No longer reported")
+        os.write(self.master, b"/01")
+        self.wait_for("Enter Apply")
+        self.resize(60, 17)
+        self.wait_for("Resize terminal")
+        self.resize(64, 20)
+        self.wait_for("Archive picker")
+        os.write(self.master, b"\r")
+        self.wait_for("1 match", compact=True)
+        os.write(self.master, b"\r")
+        self.wait_for("5.95 kH/s")
+        os.write(self.master, b"\t")
+        self.wait_for("No longer reported")
+        os.write(self.master, b"\x1b")
+        self.wait_for("Picker")
         os.write(self.master, b"q")
         self.assert_restored(0)
 

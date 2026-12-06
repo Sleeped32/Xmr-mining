@@ -252,13 +252,12 @@ impl Demo {
     }
 
     pub(crate) fn worker_chart(&self, mode: Mode, range: Range, name: Option<&str>) -> Series<'_> {
-        let record = name.and_then(|name| {
-            self.roster(mode)
-                .records
-                .iter()
-                .find(|row| row.name == name)
-        });
+        let record = name.and_then(|name| self.records(mode).iter().find(|row| row.name == name));
         Series::worker(record, self.now_ms, range, STEP_MS)
+    }
+
+    pub(crate) fn records(&self, mode: Mode) -> &[RecordedWorker] {
+        &self.rosters[mode.index()].records
     }
 
     pub(crate) fn roster(&self, mode: Mode) -> &Roster {
