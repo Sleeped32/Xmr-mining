@@ -1,10 +1,12 @@
 # HashVaultTUI handoff
 
-**Phase:** UI-first development. **Last milestone:** M00 complete. **Active milestone:** none. **Next milestone:** M01 — UI architecture and visual design, awaiting a separate instruction.
+**Phase:** UI-first development. **Last milestone:** M01 complete. **Active milestone:** none. **Next milestone:** M02 — Application shell and design system, awaiting a separate instruction.
 
-The local branch is `main`. The verified M00 foundation is commit `b4f5fcbea716421e0865bb9009d70490267048a2`. The [M00 report](milestones/M00-workspace-foundation.md) records the checks and decisions behind it.
+The local branch is `main`. The M01 design commit is `15ed37561141f0e02903a306530f1354d1fb2904`. The [M01 report](milestones/M01-ui-design.md) records the decisions and Kitty mockup validation.
 
-- `cargo run --locked --offline` prints `HashVaultTUI workspace ready` and exits. This establishes a runnable Rust package with no dependencies.
-- All four [design references](UI-DESIGN.md#supplied-design-references) are in `references/`. The [API reference](HASHVAULT-API.md) is based on the supplied capture, which has one daily chart point and no weekly or monthly response payloads. Use demo data for UI development.
-- Start M01 from the [milestone roadmap](IMPLEMENTATION-PLAN.md), [UI objectives](UI-DESIGN.md), [architecture](ARCHITECTURE.md), and [API reference](HASHVAULT-API.md). M01 should evaluate all four references and settle layout, supported metrics, interactions, and the rendering approach for Kitty.
-- Production networking, the API client, SQLite, and persistent collection are gated on the user's explicit UI approval.
+- Use [UI-DESIGN.md](UI-DESIGN.md) for the Overview, Workers, and History designs, profile breakpoints, palette, and keyboard map. It links all four Kitty mockups and explains the contributions of the four supplied references.
+- Use [ARCHITECTURE.md](ARCHITECTURE.md) for state ownership, terminal lifecycle, and the demo-data boundary. In M02 establish the Ratatui/Crossterm lifecycle, shell routes, styling, and resize behaviour. The demo panels follow in M03. M04 owns the baseline cell chart and the optional Kitty graphics evaluation.
+- Use [HASHVAULT-API.md](HASHVAULT-API.md) for the observations behind each metric. The supplied capture contains one daily chart point and request URLs for weekly and monthly ranges. Demo scenarios need clear labels and separate states for true zero, missing data, stale data, and reported offline workers.
+- The [M00 executable](milestones/M00-workspace-foundation.md) still prints a readiness message. Production API calls and persistent mining-data collection require explicit UI approval.
+
+See the [implementation plan](IMPLEMENTATION-PLAN.md) for scope and acceptance checks.
