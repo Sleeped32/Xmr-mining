@@ -1,12 +1,12 @@
 # HashVaultTUI handoff
 
-**Phase:** UI-first development. **Last milestone:** M02 complete. **Active milestone:** none. **Next milestone:** M03 — Dashboard components and demo data, awaiting a separate instruction.
+**Phase:** UI-first development. **Last milestone:** M03 complete. **Active milestone:** none. **Next milestone:** M04 — Charts and advanced terminal graphics, awaiting a separate instruction.
 
-The current local branch is `codex/m02-application-shell`. The shell implementation is `53866ab884fa7b40a0e8542f20aaa006fc832297`. The [M02 report](milestones/M02-application-shell.md) records acceptance results and captures from the running binary.
+The current local branch is `codex/m03-dashboard-demo`. The M03 implementation is `4f648170fe0f4eccfe264b669c73d9a89dc7cff9`. The [M03 report](milestones/M03-dashboard-demo.md) records the source capture, replay verification, and Kitty captures.
 
-- Run `cargo run --locked --offline` inside Kitty after dependencies are built. Use `1`, `2`, and `3` for the three routes, `Tab` for pane focus, `?` for help, and `q` or `Ctrl+C` to quit. The shell reserves the reviewed pane geometry and displays unloaded states. It uses Ratatui 0.29.0, Crossterm 0.28.1, and ordinary bold headlines in the two-row slots.
-- App state belongs in `src/app.rs`. The session guard and event reader handle startup, shutdown, and resize. Keep input dispatch independent of data and rendering. Use `cargo test --locked --offline` and `python3 tests/pty_shell.py` after building to repeat the shell checks.
-- M03 starts from the [visual design](UI-DESIGN.md), [architecture](ARCHITECTURE.md), and [API reference](HASHVAULT-API.md). Replace unloaded panel bodies with deterministic fixtures and verify fresh, stale, unavailable, and empty worker states. The latest complete mode roster controls Overview and Workers. A returned offline worker remains visible, and an omitted worker remains available in local History only when observations exist.
-- M04 owns real chart geometry and Kitty placement, including rate units on each Y-axis tick. Production API calls and persistent collection require explicit UI approval.
+- Run `cargo run --locked --offline` inside Kitty. The startup view uses an anonymised HashVault wallet response from 06 Dec 2026 at 05:55 UTC. The fixture contains actual displayed values, two reported collective workers, and a complete empty solo roster. The app reads the embedded fixture offline.
+- Press `d` for the next simulated roster state and `r` to restore the capture. Up/down moves the selection; `h` opens the selected worker's recorded samples. The replay exercises returned offline workers, stale and unavailable sections, omission, retained local history, empty responses, return, and a long roster. A cold-start preview has a separate unavailable roster and preserves the active replay's archive and selections.
+- M04 owns the chart model and renderer. The M03 request used `chart=false`. Wallet History displays the capture's lack of a chart, and Worker History displays the latest in-memory observation. Use a cell renderer and evaluate Kitty placement, with gaps and units such as `16 kH/s` on visible Y-axis ticks. See [UI-DESIGN.md](UI-DESIGN.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
+- Verify the shell and data model with `cargo test --locked --offline`, then run `python3 tests/pty_shell.py` against the built binary. Production requests and persistence require explicit UI approval.
 
 See the [implementation plan](IMPLEMENTATION-PLAN.md) for scope and acceptance.
