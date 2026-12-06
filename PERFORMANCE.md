@@ -14,3 +14,9 @@ The target is a local dashboard running in Kitty under Sway on the user's Arch L
 Use a release build and repeatable demo scenarios at documented terminal sizes. Record the commit, Rust toolchain, Kitty version, terminal dimensions, sample counts, scenario duration, and measurement commands. Compare idle, steady updates, resize, and rapid interaction. Record CPU time, RSS, and frame or input latency as appropriate, and include the baseline and observed variation when comparing changes.
 
 M00 verified the CLI startup and exit. Performance measurements will start when there is an interactive workload to test.
+
+## M01 renderer review plan
+
+The M01 mockups establish cell budgets. They record no application rendering or resource benchmarks. The default rendering path remains a Ratatui cell frame. M04 will compare that chart against one bounded Kitty graphics placement on the same demo series and the same viewport. Check idle redraws, update and resize work, image transfer count and bytes, and loss of a graphics capability. Retain the cell chart if Kitty rendering cannot clear placements reliably or produces no clear visual benefit.
+
+Use a consistent demo time and capture at least 136 × 36, 104 × 28, 80 × 24, and the 64 × 20 minimum. Exercise large and sparse histories, rapid resizes across profile boundaries, plot/inspector transitions, and exit after startup failure. Record render duration and output bytes for identical scenarios with the cell path and the experimental graphics path. Compare available exact data readouts and terminal restoration as well as speed. [Visual design](UI-DESIGN.md) and [rendering contract](ARCHITECTURE.md#kitty-rendering)
