@@ -15,14 +15,18 @@ Use one navigation bar. The Overview rail is limited to wallet information. Hist
 
 ## Kitty mockups
 
-These are terminal-rendered design specimens with simulated data. The filled plots are Kitty image placements and the wide metrics use Kitty-sized text. The [revision report](milestones/M01-design-revision.md) records the validation.
+These are terminal-rendered design specimens with simulated data. The filled plots are Kitty image placements and the wide metrics use Kitty-sized text. The [production-readiness review](milestones/M01-production-review.md) records the independent critique and the applied changes.
 
 | View | Size | Design specimen |
 | --- | --- | --- |
-| [Overview, wide](screenshots/m01-revised/overview-wide.png) | 144 × 40 | Full chart and ledger, visual priority for current rate, and the current roster with one reported offline worker. |
-| [Overview, stacked](screenshots/m01-revised/overview-stacked.png) | 80 × 24 | Two-row hero, filled chart, compact payout strip, and current worker table. |
-| [Workers, wide](screenshots/m01-revised/workers-wide.png) | 144 × 40 | Current roster and grouped details for a worker that HashVault still reports as offline. |
-| [Worker history](screenshots/m01-revised/history-workers.png) | 132 × 36 | Recorded worker catalogue, including a worker no longer reported, with gaps and stored observations on the same time scale. |
+| [Overview, wide](screenshots/m01-revised/overview-wide.png) | 144 × 40 | Full chart and ledger, explicit rate ticks, and roster focus with a reported offline worker. |
+| [Overview, stacked](screenshots/m01-revised/overview-stacked.png) | 80 × 24 | Chart focus with an exact sample readout. The selected worker remains marked in the table. |
+| [Workers, wide](screenshots/m01-revised/workers-wide.png) | 144 × 40 | 27 reported workers, a visible scroll range, a truncated long name, and an open inspector. |
+| [Worker history](screenshots/m01-revised/history-workers.png) | 132 × 36 | Recorded catalogue includes an omitted worker, with a gap and stored samples shown to scale. |
+| [Minimum Overview](screenshots/m01-revised/overview-minimum.png) | 64 × 20 | Stale roster, two visible rows, exact chart units, and footer actions. |
+| [Below minimum](screenshots/m01-revised/below-minimum.png) | 60 × 17 | Resize prompt, preserved destination, and quit key. |
+| [Empty Worker History](screenshots/m01-revised/history-empty.png) | 104 × 27 | A currently reported worker opened from Workers has no stored samples yet. |
+| [Roster state specimens](screenshots/m01-revised/roster-empty-states.png) | Panel comparison | A complete empty roster has a known zero count. An unavailable roster before a first successful response has an unknown count. |
 
 ## Current roster and local archive
 
@@ -38,15 +42,15 @@ These are terminal-rendered design specimens with simulated data. The filled plo
 | --- | --- | --- | --- |
 | Wide | ≥128 × 32 | Four KPI cards. Roughly 70/30 plot and wallet/share rail with a one-cell gutter. Full-width table below with worker, state, current rate, 1h average, valid, invalid, stale, and last share. | Reported fleet table and grouped inspector side by side. Worker History uses a catalogue rail and a full-height plot/readout. Wallet History uses the plot without the catalogue. |
 | Compact | ≥104 × 27 | Same groups, shorter KPI shelf and 36-column ledger where it fits. Combine the two right-rail panels into a single wallet panel where height requires it. Move share counters to `w` in that profile. Omit table share columns before state, rate, or last share. | Use an inspector overlay in Workers. History uses a compact archive picker when the plot needs the width. |
-| Stacked | ≥64 × 20 | Group the current rate, 3h average and worker count in a single hero panel. Chart spans the width above a payout strip and the current roster. Retain the last-share column from 80 columns upward. | Details and the archive picker open as scrollable overlays. History keeps both scope choices and an exact point readout. |
+| Stacked | ≥64 × 20 | Group the current rate, 3h average and worker count in a single hero panel. Chart spans the width above a payout strip and the current roster. Retain the last-share column from 80 columns upward. When the chart has focus, its sample readout uses the payout strip space while `w` stays visible. The strip returns when focus moves to the table. | Details and the archive picker open as scrollable overlays. History keeps both scope choices and an exact point readout. |
 | Below minimum | <64 columns or <20 rows | Render a short resize notice and honour quit. | Keep view, mode, focus, and selections for restoration after resize. |
 
-At 64 × 20 use three shell rows, a three-row hero, a six-row chart, a one-row wallet shortcut or summary, five worker rows including title and headers, and two footer rows. Use single-cell text, fewer time ticks, and thinner framing before shrinking the content. Let the table scroll to its selected row. Keep the worker name, state, and latest reported rate visible.
+At 64 × 20 use three shell rows, a three-row hero, a six-row chart, a one-row wallet shortcut or summary, five worker rows including title and headers, and two footer rows. Use one of the footer rows for freshness or coverage when needed. Use single-cell text, fewer time ticks, and thinner framing before shrinking the content. Let the table scroll to its selected row. Keep the worker name, state, and latest reported rate visible.
 
 ## Visual system
 
 - Use a dark ink base `#0B111A`, chrome `#101924`, panel `#121D2A`, plot `#101925`, and rule `#35475B`. Text is `#EDF3F7` or `#ACC0D1`. Use a warm rule on the collective/current-rate card and wallet plot. The header owns the active tab, demo/source status, wallet identity, and mode.
-- Use `#FFAA6C` for the hashrate hero and wallet trace, `#79DCE4` for local history, `#77DBB0` for reported online, `#FF9693` for reported offline, and `#FFD389` for source/freshness warnings. Pair each status colour with a literal label. A selected worker has a coloured left edge and selected background, and the active tab has a filled key-and-name label.
+- Use `#FFAA6C` for the hashrate hero and wallet trace, `#79DCE4` for local history, `#77DBB0` for reported online, `#FF9693` for reported offline, and `#FFD389` for source/freshness warnings. Pair each status colour with a literal label. Use a selected-row background independently of focus. Mark the active pane with a cyan outline and the literal word `Focus`. The focused roster has a left selection edge. The focused plot has a cursor line and sample marker. The active tab has a filled key-and-name label.
 - Give high-priority values a two-row Kitty text treatment within a reserved region when supported. Keep an ordinary bold text fallback. Use the user's configured monospace font. Samples use IBM Plex Mono. Align amounts and counters by their right edge, with H/s or kH/s in the value or heading.
 - Use a high-contrast continuous line, restrained area fill, and subtle grid. Colours and panel outlines indicate hierarchy. Shape, labelling, borders, and spacing carry the same hierarchy in the cell fallback.
 
@@ -67,7 +71,21 @@ At 64 × 20 use three shell rows, a three-row hero, a six-row chart, a one-row w
 | `Esc` | Cancel editing, dismiss an overlay or inspector, or return to Overview. |
 | `q` / `Ctrl+C` | Quit and restore the terminal. Printable shortcuts remain literal text while editing a filter. |
 
+The footer names the destination of the Tab key and the arrow/Enter action for the active pane. Fit these hints ahead of secondary shortcuts at narrow sizes. Preserve the underlying row or sample selection when focus moves. At the minimum retain Tab, the active arrows, Enter, and quit. Restore the prior focus and selection after a below-minimum resize. Use the same pane identity when a split panel becomes an overlay.
+
 Overview starts with its worker table focused. Sort live rows by reported offline, unknown, and then reported online, with case-insensitive name ordering. Retain a valid worker selection by identity. If a complete refresh removes it, select the first remaining visible row or clear selection and close its current inspector. The history catalogue and selected historical worker are independent of live roster membership.
+
+## Status and layout acceptance
+
+| Condition | Visible behaviour required in implementation |
+| --- | --- |
+| No complete roster yet | Start with a waiting state. On failure show **Worker data unavailable** and an unknown count. |
+| Complete empty roster | Show **No collective workers reported** or the corresponding solo label and zero reported. Recompute counts and close any obsolete inspector. |
+| Failed or incomplete refresh after success | Keep the last complete rows and counts, label the roster **Stale**, and show its last complete age. Align the fleet metric with the last reported count even when wallet data is newer. |
+| Worker history is empty | Show **No local history yet** for a worker with no stored records. Show **No samples in this range** when its records are outside the window, with range controls available. |
+| More rows than the roster can display | Show a visible row range and count. Keep the selected row within it when scrolling or resizing. Expand long names in the inspector and preserve state and rate alignment in the table. |
+| Plot and table both available | Verify Tab and Shift+Tab, contextual arrows and Enter, selection retention, and visible focus in colour and monochrome. |
+| Below minimum and back | Render the resize message and quit. On return restore route, mode, focus, range, and a still-valid selected identity. |
 
 ## Metrics and chart contract
 
@@ -82,4 +100,4 @@ Overview starts with its worker table focused. Sort live rows by reported offlin
 | Wallet history | Provider `chart.ts` with `ch` or `sh` by mode. The reference has one daily point and weekly/monthly request URLs. Full demo series are simulated. |
 | Worker history | Local successful observations by worker, timestamp, and mode. Plot recorded rates and show the provider state at the selected sample. Indicate current membership separately on the catalogue row. |
 
-Use a zero-based rate axis and time-proportional X coordinates in UTC. Keep true zero samples on the baseline. Break the line and fill across unavailable intervals, including time after the final observation. For dense data, preserve low and high points by time bucket without joining across gaps. Provide an exact UTC timestamp and rate for an inspected point. The cell fallback uses the same data and fits into the same layout. [Wallet API evidence](HASHVAULT-API.md), [rendering and data architecture](ARCHITECTURE.md)
+Use a zero-based rate axis and time-proportional X coordinates in UTC. Label every visible Y-axis tick with its unit, including zero. A 16 top tick reads `16 kH/s`, and the baseline reads `0 kH/s`. Reserve a right-aligned gutter sized to the longest formatted tick plus a gap. At short heights reduce the tick count before shortening a label. Use the same axis unit for Wallet and Worker History in both renderers. Keep true zero samples on the baseline. Break the line and fill across unavailable intervals, including time after the final observation. For dense data, preserve low and high points by time bucket without joining across gaps. Provide an exact UTC timestamp and rate for an inspected point. The cell fallback uses the same data and fits into the same layout. [Wallet API evidence](HASHVAULT-API.md), [rendering and data architecture](ARCHITECTURE.md)
