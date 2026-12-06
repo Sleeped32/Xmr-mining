@@ -193,18 +193,30 @@ fn overview(
             true,
             cell_style,
         );
+        let [summary, wallet] = Layout::horizontal([Constraint::Min(0), Constraint::Length(8)])
+            .spacing(1)
+            .areas(strip.inner(Margin::new(1, 0)));
         text(
             frame,
-            strip.inner(Margin::new(1, 0)),
+            summary,
             if chart_focused {
                 sample_label(app.chart(HistoryScope::Wallet).1, HistoryScope::Wallet)
                     .unwrap_or_else(|| "No wallet samples".to_owned())
             } else {
                 format!(
-                    "Confirmed {} XMR   w Wallet",
+                    "Confirmed {} XMR",
                     panels::amount(app.demo.revenue().confirmed_balance)
                 )
             },
+            MUTED,
+        );
+        text(
+            frame,
+            wallet,
+            Line::from_iter([
+                Span::styled("w", Style::default().fg(ORANGE)),
+                Span::raw(" Wallet"),
+            ]),
             MUTED,
         );
         panels::roster(frame, roster, app, roster_focused);
@@ -689,6 +701,9 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     let mut spans = Vec::new();
     let mut used = 0;
     for hint in hints {
+        if profile == Profile::Stacked && app.route == Route::Overview && *hint == "w Wallet" {
+            continue;
+        }
         let separator = if spans.is_empty() { "" } else { "   " };
         used += separator.len() + Span::raw(*hint).width();
         if used > usize::from(body.width.saturating_sub(2)) {
@@ -831,6 +846,7 @@ mod tests {
         let restored = render_text(&app, 64, 20);
         assert!(restored.contains("Focus") && restored.contains("Tab Workers"));
         assert!(restored.contains("Enter History") && restored.contains("q Quit"));
+        assert!(restored.contains("5.368 kH/s") && restored.contains("w Wallet"));
         assert!(restored.contains("Wallet · 06 Dec 05:55 UTC"));
         assert!(restored.contains("HashVault · 06 Dec 06:12 UTC"));
     }
