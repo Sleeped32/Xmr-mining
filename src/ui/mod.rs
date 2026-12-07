@@ -120,12 +120,22 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
         items.push(Span::raw(" "));
     }
     frame.render_widget(Paragraph::new(Line::from(items)), links);
-    let source_label = if app.demo.replaying() {
-        "REPLAY".to_owned()
-    } else if nav.width >= 104 {
-        format!("DEMO · {}", app.demo.capture_label())
+    let (source_label, context_text) = if let Some(demo) = app.data.demo() {
+        let label = if demo.replaying() {
+            "REPLAY".into()
+        } else if nav.width >= 104 {
+            format!("DEMO · {}", demo.capture_label())
+        } else {
+            "DEMO".into()
+        };
+        let context = if nav.width < 104 && !demo.replaying() {
+            format!("Wallet · {}", demo.capture_label())
+        } else {
+            format!("Wallet demo · {}", demo.scene_label())
+        };
+        (label, context)
     } else {
-        "DEMO".to_owned()
+        ("LIVE".into(), app.data.live_status().unwrap_or_default())
     };
     frame.render_widget(
         Paragraph::new(source_label)
@@ -136,12 +146,7 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
     rule(frame, divider);
     let [wallet, mode] = Layout::horizontal([Constraint::Min(0), Constraint::Length(21)])
         .areas(context.inner(Margin::new(2, 0)));
-    let context = if nav.width < 104 && !app.demo.replaying() {
-        format!("Wallet · {}", app.demo.capture_label())
-    } else {
-        format!("Wallet demo · {}", app.demo.scene_label())
-    };
-    text(frame, wallet, context, MUTED);
+    text(frame, wallet, context_text, MUTED);
     frame.render_widget(
         Paragraph::new(format!("[m] {}", app.mode.title()))
             .style(Style::default().fg(MUTED))
@@ -159,7 +164,7 @@ fn overview(
 ) -> Presentation {
     let chart_focused = app.focus() == Pane::Chart && app.overlay.is_none();
     let roster_focused = app.focus() == Pane::Roster && app.overlay.is_none();
-    let stats = app.demo.stats(app.mode);
+    let stats = app.data.stats(app.mode);
     if profile == Profile::Stacked {
         let [hero, plot, strip, roster] = Layout::vertical([
             Constraint::Length(3),
@@ -205,7 +210,7 @@ fn overview(
             } else {
                 format!(
                     "Confirmed {} XMR",
-                    panels::amount(app.demo.revenue().confirmed_balance)
+                    panels::amount(app.data.revenue().confirmed_balance)
                 )
             },
             MUTED,
@@ -227,7 +232,7 @@ fn overview(
     }
 
     let is_wide = profile == Profile::Wide;
-    let reported = app.demo.roster(app.mode).rows().len();
+    let reported = app.data.roster(app.mode).rows().len();
     let roster_limit = if is_wide { (area.height / 3).max(6) } else { 6 };
     let roster_height =
         (reported + 3 + usize::from(reported > 3)).clamp(5, usize::from(roster_limit)) as u16;
@@ -449,12 +454,12 @@ fn render_chart(
     let (title, source, accent) = match scope {
         HistoryScope::Wallet => (
             "Wallet hashrate history",
-            format!("HashVault · {}", app.demo.chart_capture_label()),
+            app.data.chart_label(app.range()),
             ORANGE,
         ),
         HistoryScope::Worker => (
             "Recorded worker hashrate",
-            worker_chart_source(&series),
+            worker_chart_source(&series, app.data.is_live()),
             CYAN,
         ),
     };
@@ -509,7 +514,7 @@ fn render_chart(
     if plot.is_none() {
         let message = if scope == HistoryScope::Worker
             && app.selected_history().is_none()
-            && !app.demo.records(app.mode).is_empty()
+            && app.data.recorded_names(app.mode).next().is_some()
         {
             "Select a recorded worker"
         } else if scope == HistoryScope::Worker && series.points.is_empty() {
@@ -522,15 +527,25 @@ fn render_chart(
     plot
 }
 
-fn worker_chart_source(series: &crate::data::Series<'_>) -> String {
+fn worker_chart_source(series: &crate::data::Series<'_>, live: bool) -> String {
     use crate::data::utc;
 
     let mut rates = series.visible().iter().filter(|point| point.rate.is_some());
     let Some(first) = rates.next() else {
-        return "Local replay · UTC".into();
+        return if live {
+            "Local history · UTC"
+        } else {
+            "Local replay · UTC"
+        }
+        .into();
     };
     let Some(last) = rates.next_back() else {
-        return format!("Local replay · 1 rate · {}", utc(first.ts, "%H:%M:%S UTC"));
+        let source = if live {
+            "Local history"
+        } else {
+            "Local replay"
+        };
+        return format!("{source} · 1 rate · {}", utc(first.ts, "%H:%M:%S UTC"));
     };
     let count = 2 + rates.count();
     let time = if first.ts / 60_000 == last.ts / 60_000 {
@@ -579,7 +594,11 @@ fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) 
                     "w    Wallet",
                     "↑ / ↓    Select row    h    Worker history",
                     "/    Filter Workers or Worker History",
-                    "d    Next demo step    r    Reset API capture",
+                    if app.data.is_live() {
+                        "r    Refresh HashVault"
+                    } else {
+                        "d    Next demo step    r    Reset API capture"
+                    },
                     "Esc    Close or go back    q / Ctrl+C    Quit",
                 ],
             );
@@ -602,12 +621,17 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     } else {
         "Enter Workers"
     };
+    let refresh = if app.data.is_live() {
+        "r Refresh"
+    } else {
+        "d Replay"
+    };
     let roster_hints = [
         "Tab Chart",
         "↑↓ Rows",
         worker_action,
         "q Quit",
-        "d Replay",
+        refresh,
         "h History",
         "? Help",
         "w Wallet",
@@ -650,7 +674,7 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
                 "w Wallet",
             ],
             (Route::Workers, _) if app.selected_worker().is_none() => &[
-                "/ Filter", "m Mode", "Esc Back", "q Quit", "d Replay", "? Help",
+                "/ Filter", "m Mode", "Esc Back", "q Quit", refresh, "? Help",
             ],
             (Route::Workers, _) => &[
                 "Tab Inspector",
@@ -659,7 +683,7 @@ fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
                 "/ Filter",
                 "q Quit",
                 "h History",
-                "d Replay",
+                refresh,
                 "? Help",
                 "w Wallet",
                 "Esc Back",

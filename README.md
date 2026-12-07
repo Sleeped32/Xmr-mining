@@ -2,7 +2,7 @@
 
 HashVaultTUI is a local terminal dashboard project for monitoring Monero mining on HashVault. The intended UI presents wallet and balance information, collective and solo hashrate, worker health, and historical trends. The target is Arch Linux with Sway, Kitty, and Zsh.
 
-The offline demo loads an anonymised HashVault wallet snapshot and captured 24h, 7d, and 30d wallet charts. Worker History plots observations from the in-memory demo replay. Production integration follows explicit approval of the UI.
+The live dashboard reads HashVault wallet and worker statistics, loads provider chart ranges, and records worker observations in local SQLite. The offline demo loads anonymised captures and uses an in-memory replay.
 
 ## Build and run
 
@@ -14,6 +14,20 @@ cargo run --locked --offline
 ~~~
 
 Run in an interactive terminal such as Kitty. Use `1`, `2`, or `3` to switch routes, `Tab` or `Shift+Tab` to change pane focus, and `?` for keyboard help. Use `q` or `Ctrl+C` to quit. Use `d` to step through simulated worker states and `r` to return to the API capture. Use `↑` / `↓` to select workers and `h` to open a selected worker's recorded observations. The footer shows commands for the focused pane.
+
+## Live collection
+
+Set `HASHVAULT_WALLET` to a public Monero wallet address to select live mode. For an interactive start without placing the address in your shell history, enter it when `read` waits for input.
+
+~~~sh
+read -rs HASHVAULT_WALLET
+export HASHVAULT_WALLET
+cargo run --release --locked --offline
+~~~
+
+The app records history while it is open. The default SQLite path is `$XDG_DATA_HOME/hashvault-tui/history.sqlite3`, with `~/.local/share/hashvault-tui/history.sqlite3` as the fallback. Set `HASHVAULT_HISTORY_DB` to override it. History is scoped by wallet, mining mode and worker name. Keep `HASHVAULT_WALLET` unset to run the offline demo.
+
+Live worker polling runs about every 30 seconds. Press `r` to request an earlier refresh. Overview includes every worker in the latest complete response, including workers HashVault marks offline. A failed or incomplete response keeps the previous list with a stale label. A later complete response removes omitted workers from Overview. Their recorded samples remain selectable in Worker History after restarting the app.
 
 Focus the chart to use `[` / `]` for range and `←` / `→` for individual samples. Kitty graphics start automatically after a successful capability check. Set `HASHVAULT_TUI_GRAPHICS=cell` for the Braille plot or `HASHVAULT_TUI_GRAPHICS=ascii` for ASCII plot marks.
 

@@ -98,8 +98,8 @@ fn worker_color(worker: &Worker) -> Color {
 }
 
 pub(super) fn fleet(app: &App) -> String {
-    let roster = app.demo.roster(app.mode);
-    match roster.state(app.demo.now_ms()) {
+    let roster = app.data.roster(app.mode);
+    match roster.state(app.data.now_ms()) {
         RosterState::Unavailable => "Count unavailable".into(),
         RosterState::Stale => format!("{} last reported", roster.rows().len()),
         RosterState::Fresh => {
@@ -114,12 +114,12 @@ pub(super) fn fleet(app: &App) -> String {
 }
 
 pub(super) fn fleet_breakdown(app: &App) -> String {
-    let roster = app.demo.roster(app.mode);
-    match roster.state(app.demo.now_ms()) {
+    let roster = app.data.roster(app.mode);
+    match roster.state(app.data.now_ms()) {
         RosterState::Unavailable => "Worker roster unavailable".into(),
         RosterState::Stale => format!(
             "Stale · last complete {} ago",
-            age(roster.last_complete(), app.demo.now_ms())
+            age(roster.last_complete(), app.data.now_ms())
         ),
         RosterState::Fresh => {
             let offline = roster
@@ -224,8 +224,8 @@ fn visible_window(len: usize, selected: usize, height: u16) -> std::ops::Range<u
 }
 
 pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool) {
-    let roster = app.demo.roster(app.mode);
-    let status = roster.state(app.demo.now_ms());
+    let roster = app.data.roster(app.mode);
+    let status = roster.state(app.data.now_ms());
     let rows = app.roster_rows().collect::<Vec<_>>();
     let selected = app
         .selected_worker()
@@ -252,7 +252,7 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
         }
         RosterState::Fresh => ("Reported workers".into(), TEXT),
         RosterState::Stale if !show_footer => {
-            let last = age(roster.last_complete(), app.demo.now_ms());
+            let last = age(roster.last_complete(), app.data.now_ms());
             let title = if shown.len() < rows.len() {
                 format!("Workers · STALE {last} ago · {}", span())
             } else {
@@ -333,7 +333,7 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
             }
         }
         for (slot, (_, column)) in slots.iter().zip(columns) {
-            let value = column.cell(worker, slot.width, app.demo.now_ms());
+            let value = column.cell(worker, slot.width, app.data.now_ms());
             let color = if matches!(column, State) {
                 worker_color(worker)
             } else {
@@ -406,7 +406,7 @@ pub(super) fn inspector(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
         return;
     };
     let stats = &worker.stats;
-    let now = app.demo.now_ms();
+    let now = app.data.now_ms();
     let [identity, averages, _, observations] = Layout::vertical([
         Constraint::Length(3),
         Constraint::Length(4),
@@ -457,7 +457,7 @@ pub(super) fn inspector(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
 
 pub(super) fn wallet(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool) {
     let inside = panel(frame, area, "Wallet and payout   XMR", TEXT, focused);
-    let revenue = app.demo.revenue();
+    let revenue = app.data.revenue();
     let expanded = inside.height >= 12;
     let gap = u16::from(expanded);
     let [_, balances, _, payout, _, daily] = Layout::vertical([
@@ -533,7 +533,7 @@ pub(super) fn wallet(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
 
 pub(super) fn shares(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let inside = panel(frame, area, "Wallet share counters", TEXT, false);
-    let stats = app.demo.stats(app.mode);
+    let stats = app.data.stats(app.mode);
     value_rows(
         frame,
         inside,
@@ -613,10 +613,10 @@ pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
         app.archive_query(),
         app.filter_draft(),
     );
-    let roster = app.demo.roster(app.mode);
+    let roster = app.data.roster(app.mode);
     let names = app.archive_names().collect::<Vec<_>>();
     if names.is_empty() {
-        let message = if app.demo.records(app.mode).is_empty() {
+        let message = if app.data.recorded_names(app.mode).next().is_none() {
             "No local history yet"
         } else {
             "No recorded workers match"
@@ -644,7 +644,7 @@ pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
                 text(frame, Rect::new(row.x, row.y, 1, 1), "▏", CYAN);
             }
         }
-        let (label, color) = if roster.state(app.demo.now_ms()) != RosterState::Fresh {
+        let (label, color) = if roster.state(app.data.now_ms()) != RosterState::Fresh {
             ("Current status unknown", AMBER)
         } else if let Some(worker) = roster
             .rows()

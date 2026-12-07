@@ -23,12 +23,13 @@ fn main() -> ExitCode {
 }
 
 fn run() -> io::Result<u8> {
-    let demo = data::Demo::load().map_err(io::Error::other)?;
+    let config = data::LiveConfig::from_env()?;
     let events = Events::new()?;
     terminal::with_terminal(|terminal| {
         let (mut graphics, mut startup_keys) = graphics::Graphics::start();
         events.subscribe()?;
-        let mut app = App::new(demo);
+        let mut app = App::new(data::DashboardData::load(config)?);
+        app.tick();
         let mut profile = Profile::BelowMinimum;
         loop {
             let size = terminal.size()?;
@@ -41,6 +42,7 @@ fn run() -> io::Result<u8> {
                 terminal.resize(Rect::from((Position::ORIGIN, size)))?;
             }
             let mut presentation = ui::Presentation::default();
+            app.prepare_worker_chart();
             let completed = terminal.draw(|frame| {
                 profile = Profile::from_size(frame.area().width, frame.area().height);
                 presentation = ui::render(frame, &app, profile, graphics.cell_style);
@@ -58,7 +60,7 @@ fn run() -> io::Result<u8> {
                     let input = if let Some(key) = startup_keys.pop_front() {
                         Some(Input::Key(key))
                     } else if index == 0 {
-                        Some(events.next()?)
+                        events.next()?
                     } else {
                         events.pending()?
                     };
@@ -77,6 +79,7 @@ fn run() -> io::Result<u8> {
                         Input::Exit(status) => return Ok(status),
                     }
                 }
+                redraw |= app.tick();
             }
         }
     })

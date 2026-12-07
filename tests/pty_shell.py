@@ -45,7 +45,8 @@ class ShellTest(unittest.TestCase):
         self.addCleanup(self.stop)
         self.pending = bytearray()
         self.output = bytearray()
-        self.wait_for("Collective hashrate")
+        # The first read can contain other startup labels that tests still need.
+        self.wait_for("Collective hashrate", consume=False)
         self.assertIn(b"\x1b[?1049h", self.output)
         self.assertFalse(termios.tcgetattr(self.slave)[3] & termios.ICANON)
 
@@ -65,7 +66,7 @@ class ShellTest(unittest.TestCase):
         self.pending.extend(chunk)
         return bool(chunk)
 
-    def wait_for(self, text: str, *, compact: bool = False) -> None:
+    def wait_for(self, text: str, *, compact: bool = False, consume: bool = True) -> None:
         expected = text.encode()
         if compact:
             # Ratatui's incremental updates can reuse spaces already on the screen.
@@ -74,7 +75,8 @@ class ShellTest(unittest.TestCase):
         while time.monotonic() < deadline:
             visible = CONTROL.sub(b"", self.pending)
             if expected in (visible.replace(b" ", b"") if compact else visible):
-                self.pending.clear()
+                if consume:
+                    self.pending.clear()
                 return
             if not self.read_ready(0.05) and self.child.poll() is not None:
                 break

@@ -6,7 +6,7 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(crate) use crate::data::Range;
 
 use crate::{
-    data::{Demo, Mode, Sample, Series, Worker},
+    data::{DashboardData, Mode, Sample, Series, Worker},
     ui::layout::Profile,
 };
 
@@ -74,7 +74,7 @@ pub(crate) struct App {
     pub(crate) mode: Mode,
     pub(crate) history_scope: HistoryScope,
     pub(crate) overlay: Option<Overlay>,
-    pub(crate) demo: Demo,
+    pub(crate) data: DashboardData,
     selected_worker: [Option<String>; 2],
     selected_filtered_worker: [Option<String>; 2],
     selected_history: [Option<String>; 2],
@@ -91,13 +91,13 @@ pub(crate) struct App {
 }
 
 impl App {
-    pub(crate) fn new(demo: Demo) -> Self {
+    pub(crate) fn new(data: impl Into<DashboardData>) -> Self {
         let mut app = Self {
             route: Route::Overview,
             mode: Mode::Collective,
             history_scope: HistoryScope::Wallet,
             overlay: None,
-            demo,
+            data: data.into(),
             selected_worker: [None, None],
             selected_filtered_worker: [None, None],
             selected_history: [None, None],
@@ -118,7 +118,7 @@ impl App {
 
     pub(crate) fn selected_worker(&self) -> Option<&Worker> {
         let name = self.current_worker_selection().as_deref()?;
-        self.demo
+        self.data
             .roster(self.mode)
             .rows()
             .iter()
@@ -148,7 +148,7 @@ impl App {
 
     pub(crate) fn roster_rows(&self) -> impl Iterator<Item = &Worker> {
         let query = self.roster_query().to_lowercase();
-        self.demo
+        self.data
             .roster(self.mode)
             .rows()
             .iter()
@@ -161,19 +161,17 @@ impl App {
 
     pub(crate) fn archive_names(&self) -> impl Iterator<Item = &str> {
         let query = self.archive_query().to_lowercase();
-        self.demo
-            .records(self.mode)
-            .iter()
-            .map(|row| row.name.as_str())
+        self.data
+            .recorded_names(self.mode)
             .filter(move |name| matches_query(name, &query))
     }
 
     fn sync_selections(&mut self) {
         for mode in Mode::ALL {
             let index = mode.index();
-            if !self.demo.awaiting_first_response() {
+            if !self.data.awaiting_first_response() {
                 let names = self
-                    .demo
+                    .data
                     .roster(mode)
                     .rows()
                     .iter()
@@ -196,12 +194,29 @@ impl App {
             let query = self.archive_filter[index].to_lowercase();
             reconcile_selection(
                 &mut self.selected_history[index],
-                self.demo
-                    .records(mode)
-                    .iter()
-                    .map(|row| row.name.as_str())
+                self.data
+                    .recorded_names(mode)
                     .filter(|name| matches_query(name, &query)),
             );
+        }
+    }
+
+    pub(crate) fn tick(&mut self) -> bool {
+        let chart =
+            (self.route != Route::Workers && !self.uses_worker_history()).then(|| self.range());
+        let updated = self.data.tick(chart);
+        if updated {
+            self.sync_selections();
+        }
+        updated
+    }
+
+    pub(crate) fn prepare_worker_chart(&mut self) {
+        if self.uses_worker_history() {
+            let range = self.worker_range();
+            if let Some(name) = self.selected_history[self.mode.index()].as_deref() {
+                self.data.prepare_worker_chart(self.mode, range, name);
+            }
         }
     }
 
@@ -364,10 +379,10 @@ impl App {
     pub(crate) fn chart(&self, scope: HistoryScope) -> (Series<'_>, Option<Sample>) {
         let series = match scope {
             HistoryScope::Wallet => self
-                .demo
+                .data
                 .wallet_chart(self.mode, self.wallet_ranges[self.mode.index()]),
             HistoryScope::Worker => {
-                self.demo
+                self.data
                     .worker_chart(self.mode, self.worker_range(), self.selected_history())
             }
         };
@@ -379,6 +394,7 @@ impl App {
     }
 
     fn move_chart_selection(&mut self, forward: bool) -> Response {
+        self.prepare_worker_chart();
         let scope = if self.uses_worker_history() {
             HistoryScope::Worker
         } else {
@@ -471,12 +487,10 @@ impl App {
                 self.open_worker_history()
             }
             KeyCode::Char('d' | 'r') => {
-                if code == KeyCode::Char('d') {
-                    self.demo.next();
-                } else {
-                    self.demo.reset();
+                if !self.data.refresh_or_replay(code == KeyCode::Char('d')) {
+                    return Response::Unchanged;
                 }
-                if !self.demo.replaying() {
+                if self.data.demo().is_some_and(|demo| !demo.replaying()) {
                     self.chart_selection
                         .retain(|key, _| matches!(key, ChartKey::Wallet(..)));
                 }
@@ -614,7 +628,7 @@ fn reconcile_selection<'a>(
 #[cfg(test)]
 impl Default for App {
     fn default() -> Self {
-        Self::new(Demo::load().unwrap())
+        Self::new(crate::data::Demo::load().unwrap())
     }
 }
 

@@ -33,7 +33,7 @@ impl Range {
         }
     }
 
-    fn duration(self) -> u64 {
+    pub(super) fn duration(self) -> u64 {
         let days = match self {
             Self::Day => 1,
             Self::Week => 7,
@@ -42,7 +42,7 @@ impl Range {
         days * 86_400_000
     }
 
-    fn wallet_spacing(self) -> u64 {
+    pub(super) fn wallet_spacing(self) -> u64 {
         match self {
             Self::Day => 30_000,
             Self::Week => 600_000,
@@ -126,40 +126,58 @@ type ModeSeries = [Vec<Sample>; 2];
 
 pub(super) struct WalletCharts {
     pub(super) capture_label: String,
-    captured_at_ms: u64,
-    ranges: [ModeSeries; 3],
+    ranges: [WalletChart; 3],
 }
 
 impl WalletCharts {
     pub(super) fn load() -> serde_json::Result<Self> {
         let source: ProviderCharts =
             serde_json::from_str(include_str!("fixtures/hashvault-charts.json"))?;
+        let captured_at_ms =
+            u64::try_from(source.captured_at.timestamp_millis()).unwrap_or_default();
         Ok(Self {
             capture_label: source.captured_at.format("%d %b %H:%M UTC").to_string(),
-            captured_at_ms: u64::try_from(source.captured_at.timestamp_millis())
-                .unwrap_or_default(),
-            ranges: [source.day, source.week, source.month].map(|mut rows| {
-                rows.sort_by_key(|(ts, _, _)| *ts);
-                rows.dedup_by_key(|(ts, _, _)| *ts);
-                Mode::ALL.map(|mode| {
-                    rows.iter()
-                        .map(|&(ts, collective, solo)| Sample {
-                            ts,
-                            rate: if mode == Mode::Collective {
-                                collective
-                            } else {
-                                solo
-                            },
-                            offline: None,
-                        })
-                        .collect()
-                })
-            }),
+            ranges: [source.day, source.week, source.month]
+                .map(|rows| WalletChart::new(rows, captured_at_ms)),
         })
     }
 
     pub(super) fn series(&self, mode: Mode, range: Range) -> Series<'_> {
-        let points = &self.ranges[range as usize][mode.index()];
+        self.ranges[range as usize].series(mode, range)
+    }
+}
+
+pub(super) struct WalletChart {
+    pub(super) captured_at_ms: u64,
+    points: ModeSeries,
+}
+
+impl WalletChart {
+    pub(super) fn new(mut rows: Vec<(u64, Option<u64>, Option<u64>)>, captured_at_ms: u64) -> Self {
+        rows.retain(|(ts, _, _)| *ts <= captured_at_ms);
+        rows.sort_by_key(|(ts, _, _)| *ts);
+        rows.dedup_by_key(|(ts, _, _)| *ts);
+        let points = Mode::ALL.map(|mode| {
+            rows.iter()
+                .map(|&(ts, collective, solo)| Sample {
+                    ts,
+                    rate: if mode == Mode::Collective {
+                        collective
+                    } else {
+                        solo
+                    },
+                    offline: None,
+                })
+                .collect()
+        });
+        Self {
+            captured_at_ms,
+            points,
+        }
+    }
+
+    pub(super) fn series(&self, mode: Mode, range: Range) -> Series<'_> {
+        let points = &self.points[mode.index()];
         let end = self.captured_at_ms;
         let nominal_start = end.saturating_sub(range.duration());
         // Include the provider's first bucket and the unobserved tail up to capture time.

@@ -1,6 +1,6 @@
 # HashVaultTUI architecture
 
-The offline shell reads an embedded wallet snapshot and three wallet chart captures. A deterministic replay supplies worker observations. The [design](UI-DESIGN.md) controls the screen structure, input, and presentation.
+The terminal reads the same dashboard model from two sources. The offline demo reads embedded wallet captures and a deterministic replay. The live source reads HashVault on a background thread and keeps local worker observations in SQLite. The [design](UI-DESIGN.md) controls the screen structure, input, and presentation.
 
 ## Ownership and data flow
 
@@ -51,10 +51,10 @@ The app owns each list's applied name filter and the active edit draft. The comp
 - The shared plot input drives a Braille or ASCII cell chart and, in Kitty, a bounded PNG containing the antialiased trace, fill, and grid. Axis labels, range controls, and the exact sample readout are text cells. The complete cell plot is present beneath the image. [Kitty graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/)
 - The adapter probes with exclusive terminal I/O before subscribing to input events. It uses a bounded timeout and retains startup keys gathered during the probe. It retains one base plot and a narrow transparent cursor strip under distinct app-owned image numbers. Equal data and geometry retain the base. Cursor movement refreshes the strip only when its pixel position changes. The adapter clears both images on resize, overlays, routes without a plot, and exit. [Release measurements](PERFORMANCE.md)
 
-## Future data boundary
+## Live data boundary
 
-After explicit UI approval, connect a provider mapping that produces the same section snapshots. Network transport, error retry, scheduling, persistence and wallet identity mapping belong outside screen rendering. Make the UI read the same source-neutral shapes used by demo fixtures. The [API reference](HASHVAULT-API.md) records the current wallet endpoint and known uncertainties.
+The live client fetches `workers=true&chart=false` periodically and requests the selected wallet chart period independently. A background thread keeps HTTPS requests out of the terminal input loop. The live source applies complete rosters per mode. A missing, malformed, or duplicate-name roster section retains the last complete rows as stale. An empty array replaces the current roster with an empty list. The [API reference](HASHVAULT-API.md) records the endpoint and known uncertainties.
 
 ## Persistent worker history
 
-After backend approval, append observations from successfully obtained worker samples to local storage. Keep source identity, reported values and observation timestamp together. Replacement of the current roster must never cascade to stored worker observations. If a worker drops out or a collection fails, its history shows missing coverage rather than fabricated zero or offline points. A worker that returns resumes observations under the validated identity with a gap. If there are no stored samples, expose the empty state. The storage and retention policy belong to the backend implementation. The UI can query an all-recorded-workers catalogue and an individual worker's time series without accessing network payloads or storage internals.
+SQLite stores worker rates and reported state under wallet, mining mode, case-sensitive worker name, and local observation time. The current roster lives separately in memory and SQLite observations never backfill it. The archive enumerates previously recorded identities across restarts and caches only the selected series window for rendering. An omitted worker or failed poll leaves missing coverage in the chart. Workers with the same name under the same wallet and mode form one history because the documented endpoint supplies a name as the worker identity.

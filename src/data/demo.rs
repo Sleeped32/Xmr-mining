@@ -58,6 +58,14 @@ pub(crate) struct Roster {
 
 impl Roster {
     fn apply(&mut self, rows: Option<Vec<Worker>>, at_ms: u64) {
+        self.apply_snapshot(rows, at_ms, true);
+    }
+
+    pub(super) fn apply_live(&mut self, rows: Option<Vec<Worker>>, at_ms: u64) {
+        self.apply_snapshot(rows, at_ms, false);
+    }
+
+    fn apply_snapshot(&mut self, rows: Option<Vec<Worker>>, at_ms: u64, keep_demo_history: bool) {
         if self.attempted_ms.is_some_and(|previous| at_ms <= previous) {
             return;
         }
@@ -74,7 +82,7 @@ impl Roster {
             };
             (priority, worker.name.to_ascii_lowercase())
         });
-        for worker in &rows {
+        for worker in rows.iter().filter(|_| keep_demo_history) {
             let observation = Observation {
                 at_ms,
                 worker: worker.clone(),
@@ -92,7 +100,9 @@ impl Roster {
                 });
             }
         }
-        self.records.sort_by(|a, b| a.name.cmp(&b.name));
+        if keep_demo_history {
+            self.records.sort_by(|a, b| a.name.cmp(&b.name));
+        }
         self.reported = Some(rows);
         self.received_ms = Some(at_ms);
         self.failed = false;

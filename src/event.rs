@@ -42,12 +42,8 @@ impl Events {
         }
     }
 
-    pub(crate) fn next(&self) -> io::Result<Input> {
-        loop {
-            if let Some(input) = self.poll(Duration::from_millis(200))? {
-                return Ok(input);
-            }
-        }
+    pub(crate) fn next(&self) -> io::Result<Option<Input>> {
+        self.poll(Duration::from_millis(200))
     }
 
     pub(crate) fn pending(&self) -> io::Result<Option<Input>> {
