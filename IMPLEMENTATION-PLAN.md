@@ -16,7 +16,7 @@ The [high-level plan](PLAN.md) defines the UI-first approach. The [foundation br
 
 M00 is accepted when the workspace builds and runs, the root documents and four references are usable, the API notes state data provenance, and the permanent report and handoff point at the verified foundation commit.
 
-## UI milestones
+## Implementation milestones
 
 | ID and title | Status and dependencies | Objective and scope | Implementation tasks | Acceptance criteria |
 | --- | --- | --- | --- | --- |
@@ -27,6 +27,7 @@ M00 is accepted when the workspace builds and runs, the root documents and four 
 | M05 — Navigation and interactions | Complete. Depends on M02–M04. [Report](milestones/M05-navigation.md) | Make the simulated dashboard operable with the keyboard. | Implement key bindings, focus, selection, and the archive picker/filter including the current-worker shortcut into local history. | The planned keyboard workflows can be completed and recover from empty or changing data. |
 | M06 — Visual refinement | Complete. Depends on M05. [Report](milestones/M06-visual-refinement.md) | Bring the implemented UI into line with the agreed design. | Review real terminal captures and refine typography, spacing, density, and responsive states. | Implemented screenshots cover focus, freshness, empty states, 64 × 20 and below-minimum recovery, and the representative dense fleet. |
 | M07 — Performance and stability | Complete. Depends on M05 and M06. [Report](milestones/M07-performance.md) | Check responsiveness, resource use, and terminal cleanup in a representative run. | Measure idle and active use, exercise resize and exit paths, and address verified regressions. | Reproducible measurements and stability findings are recorded in [PERFORMANCE.md](PERFORMANCE.md). |
-| M08 — Final UI review and approval | Walkthrough and verification complete. UI approval pending. Depends on M06 and M07. [Final screenshots and results](milestones/M08-final-ui-review.md) | Present the interactive UI for the user's decision. | Run the walkthrough and the final visual, behaviour, and performance checks. Record evidence and request explicit UI approval. | Review evidence is available and the user's approval decision is recorded before any backend work begins. |
+| M08 — Final UI review and approval | Complete. The user approved the UI on 2026-12-06. Depends on M06 and M07. [Final screenshots and results](milestones/M08-final-ui-review.md) | Present the interactive UI for the user's decision. | Run the walkthrough and the final visual, behaviour, and performance checks. Record evidence and request explicit UI approval. | Review evidence is available and the user's approval decision is recorded before any backend work begins. |
+| M09 — Live HashVault and SQLite worker history | Complete on 2026-12-07. Depends on M08. [Report](milestones/M09-live-hashvault-sqlite.md) | Drive the dashboard from the live wallet API and retain local worker observations. | Integrate the documented wallet requests, background refresh, current roster replacement, and a persistent worker archive. | Verify that reported offline workers remain in Overview, omissions and complete empty responses remove current rows, and recorded worker history survives omission and restart. |
 
 Add each milestone's report link when that milestone has been carried out. Refine task-level details at the start of the relevant milestone. The production API client, networking, SQLite, and persistent mining data require explicit UI approval first.

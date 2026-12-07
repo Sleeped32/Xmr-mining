@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Review date | 2026-12-06 |
-| Status | Walkthrough and verification complete. UI approval pending. |
+| Status | Walkthrough and verification complete. The user approved the UI on 2026-12-06. |
 | Local branch | `codex/m08-final-ui-review` |
 | Starting commit | `8f1b49b62519f2186eeecdb2a981ee3167d085c3` |
 | Reviewed release commit | `81681261c56a5bfcba29731a29b8d989e55d1b78` |
@@ -55,4 +55,4 @@ The [M07 harness](../tests/bench_terminal.py) was rerun on the reviewed release 
 
 ## Approval gate
 
-The release and screenshots above are the version presented for UI approval. Production API integration and persistent history are gated on the user's explicit approval. [Current handoff](../HANDOFF.md)
+The user explicitly approved this release on 2026-12-06 and authorized live HashVault integration and persistent worker history. [Current handoff](../HANDOFF.md)
