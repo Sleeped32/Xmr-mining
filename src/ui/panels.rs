@@ -455,20 +455,42 @@ pub(super) fn inspector(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
     );
 }
 
-pub(super) fn wallet(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool) {
+pub(super) fn wallet(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    focused: bool,
+    include_counters: bool,
+) {
     let inside = panel(frame, area, "Wallet and payout   XMR", TEXT, focused);
     let revenue = app.data.revenue();
     let expanded = inside.height >= 12;
     let gap = u16::from(expanded);
-    let [_, balances, _, payout, _, daily] = Layout::vertical([
-        Constraint::Length(gap),
-        Constraint::Length(if expanded { 5 } else { 3 }),
-        Constraint::Length(gap),
-        Constraint::Length(1 + gap),
-        Constraint::Length(gap),
-        Constraint::Min(0),
-    ])
-    .areas(inside);
+    let (balances, payout, daily, counters) = if include_counters {
+        let [_, balances, _, payout, _, daily, _, counters] = Layout::vertical([
+            Constraint::Length(gap),
+            Constraint::Length(if expanded { 5 } else { 3 }),
+            Constraint::Length(gap),
+            Constraint::Length(1 + gap),
+            Constraint::Length(gap),
+            Constraint::Length(2),
+            Constraint::Length(gap),
+            Constraint::Min(0),
+        ])
+        .areas(inside);
+        (balances, payout, daily, Some(counters))
+    } else {
+        let [_, balances, _, payout, _, daily] = Layout::vertical([
+            Constraint::Length(gap),
+            Constraint::Length(if expanded { 5 } else { 3 }),
+            Constraint::Length(gap),
+            Constraint::Length(1 + gap),
+            Constraint::Length(gap),
+            Constraint::Min(0),
+        ])
+        .areas(inside);
+        (balances, payout, daily, None)
+    };
     let mut fields = vec![
         ("Confirmed", amount(revenue.confirmed_balance)),
         ("Unconfirmed", amount(revenue.unconfirmed_total())),
@@ -529,6 +551,21 @@ pub(super) fn wallet(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
             ("Daily paid", amount(revenue.daily_paid)),
         ],
     );
+    if let Some(counters) = counters {
+        let [label, rows] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(counters);
+        text(frame, label, "Share counters", MUTED);
+        let stats = app.data.stats(app.mode);
+        value_rows(
+            frame,
+            rows,
+            &[
+                ("Valid", count(stats.valid_shares)),
+                ("Invalid", count(stats.invalid_shares)),
+                ("Stale", count(stats.stale_shares)),
+            ],
+        );
+    }
 }
 
 pub(super) fn shares(frame: &mut Frame<'_>, area: Rect, app: &App) {

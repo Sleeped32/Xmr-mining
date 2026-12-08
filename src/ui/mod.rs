@@ -95,7 +95,7 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
     let nav = nav.inner(Margin::new(1, 0));
     let [links, source] = Layout::horizontal([
         Constraint::Min(0),
-        Constraint::Length(if nav.width >= 104 { 27 } else { 6 }),
+        Constraint::Length(if nav.width >= 104 { 33 } else { 6 }),
     ])
     .areas(nav);
     let mut items = vec![
@@ -124,12 +124,12 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
         let label = if demo.replaying() {
             "REPLAY".into()
         } else if nav.width >= 104 {
-            format!("DEMO · {}", demo.capture_label())
+            format!("DEMO · captured {}", demo.capture_label())
         } else {
             "DEMO".into()
         };
         let context = if nav.width < 104 && !demo.replaying() {
-            format!("Wallet · {}", demo.capture_label())
+            format!("Wallet · captured {}", demo.capture_label())
         } else {
             format!("Wallet demo · {}", demo.scene_label())
         };
@@ -293,15 +293,11 @@ fn overview(
         false,
         cell_style,
     );
-    // Keep eight wallet rows, five counter rows, and their gutter.
+    // Fold the share counters into the wallet rail's lower half.
     if is_wide && rail.height >= 14 {
-        let [wallet, counters] = Layout::vertical([Constraint::Min(5), Constraint::Length(5)])
-            .spacing(1)
-            .areas(rail);
-        panels::wallet(frame, wallet, app, false);
-        panels::shares(frame, counters, app);
+        panels::wallet(frame, rail, app, false, true);
     } else {
-        panels::wallet(frame, rail, app, false);
+        panels::wallet(frame, rail, app, false, false);
     }
     panels::roster(frame, roster, app, roster_focused);
     Presentation {
@@ -606,7 +602,7 @@ fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) 
         Overlay::Wallet => {
             let [wallet, shares] =
                 Layout::vertical([Constraint::Length(9), Constraint::Length(5)]).areas(region);
-            panels::wallet(frame, wallet, app, true);
+            panels::wallet(frame, wallet, app, true, false);
             panels::shares(frame, shares, app);
         }
     }
@@ -871,8 +867,8 @@ mod tests {
         assert!(restored.contains("Focus") && restored.contains("Tab Workers"));
         assert!(restored.contains("Enter History") && restored.contains("q Quit"));
         assert!(restored.contains("5.368 kH/s") && restored.contains("w Wallet"));
-        assert!(restored.contains("Wallet · 06 Dec 05:55 UTC"));
-        assert!(restored.contains("HashVault · 06 Dec 06:12 UTC"));
+        assert!(restored.contains("Wallet · captured 06 Dec 05:55 UTC"));
+        assert!(restored.contains("HashVault · ends 06 Dec 06:12 UTC"));
     }
 
     #[test]
@@ -949,5 +945,25 @@ mod tests {
             }
         }
         assert!(render_text(&app, 8, 2).contains("q Quit"));
+    }
+
+    #[test]
+    fn wide_overview_folds_share_counters_into_the_wallet_rail() {
+        let app = App::default();
+        let screen = render_text(&app, 144, 40);
+        assert!(screen.contains("Wallet and payout"));
+        assert!(screen.contains("242,993"), "share counters stay visible");
+        assert!(
+            !screen.contains("Wallet share counters"),
+            "counters belong to the wallet rail, not a separate strip"
+        );
+    }
+
+    #[test]
+    fn clock_labels_separate_capture_time_from_window_end() {
+        let app = App::default();
+        let screen = render_text(&app, 144, 40);
+        assert!(screen.contains("DEMO · captured 06 Dec 05:55 UTC"));
+        assert!(screen.contains("HashVault · ends 06 Dec 06:12 UTC"));
     }
 }

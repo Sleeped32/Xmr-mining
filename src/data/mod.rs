@@ -129,7 +129,7 @@ impl DashboardData {
 
     pub(crate) fn chart_label(&self, range: Range) -> String {
         match self {
-            Self::Demo(demo) => format!("HashVault · {}", demo.chart_capture_label()),
+            Self::Demo(demo) => format!("HashVault · ends {}", demo.chart_capture_label()),
             Self::Live(live) => live.chart_label(range),
         }
     }
