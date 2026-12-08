@@ -8,8 +8,8 @@ use ratatui::{
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::{
-    app::App,
-    data::{Mode, RosterState, Worker},
+    app::{App, Route},
+    data::{Mode, Range, RosterState, Sample, Worker},
 };
 
 use super::{panel, text, theme::*};
@@ -176,7 +176,7 @@ impl Column {
                     Some(false) => '●',
                     None => '◇',
                 };
-                format!("{mark} {}", worker.state())
+                format!("[{mark} {} ]", worker.state())
             }
             Self::Rate => rate(worker.stats.rate),
             Self::Hour => rate(worker.stats.avg_1h),
@@ -347,6 +347,55 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
             );
         }
     }
+    if app.route == Route::Workers && !filtered {
+        let used = u16::try_from(shown.len()).unwrap_or(u16::MAX);
+        if body.height >= used + 5 {
+            let valid: u64 = rows
+                .iter()
+                .map(|worker| worker.stats.valid_shares.unwrap_or(0))
+                .sum();
+            let invalid: u64 = rows
+                .iter()
+                .map(|worker| worker.stats.invalid_shares.unwrap_or(0))
+                .sum();
+            let stale: u64 = rows
+                .iter()
+                .map(|worker| worker.stats.stale_shares.unwrap_or(0))
+                .sum();
+            let base = Rect::new(
+                body.x + 1,
+                body.y + used + 1,
+                body.width.saturating_sub(2),
+                3,
+            );
+            text(
+                frame,
+                Rect::new(base.x, base.y, base.width, 1),
+                "Fleet shares",
+                MUTED,
+            );
+            text(
+                frame,
+                Rect::new(base.x, base.y + 1, base.width, 1),
+                format!(
+                    "Valid {}   Invalid {}   Stale {}",
+                    count(Some(valid)),
+                    count(Some(invalid)),
+                    count(Some(stale))
+                ),
+                TEXT,
+            );
+            text(
+                frame,
+                Rect::new(base.x, base.y + 2, base.width, 1),
+                format!(
+                    "Share quality {}",
+                    share_quality(valid + invalid + stale, valid)
+                ),
+                MUTED,
+            );
+        }
+    }
     if show_footer {
         let line = if filtered {
             format!(
@@ -384,6 +433,46 @@ fn stripe(frame: &mut Frame<'_>, row: Rect, index: usize) {
     }
 }
 
+fn share_quality(total: u64, valid: u64) -> String {
+    if total == 0 {
+        "0.00%".into()
+    } else {
+        format!("{:.2}%", valid as f64 * 100.0 / total as f64)
+    }
+}
+
+fn sparkline(points: &[Sample], width: u16) -> String {
+    const BLOCKS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    let width = usize::from(width.clamp(4, 40));
+    if points.is_empty() {
+        return String::new();
+    }
+    let max = points
+        .iter()
+        .filter_map(|point| point.rate)
+        .max()
+        .unwrap_or(0);
+    let mut out = String::with_capacity(width * 4);
+    for step in 0..width {
+        let start = points.len() * step / width;
+        let end = (points.len() * (step + 1) / width)
+            .max(start + 1)
+            .min(points.len());
+        let peak = points[start..end]
+            .iter()
+            .filter_map(|point| point.rate)
+            .max()
+            .unwrap_or(0);
+        let level = if max == 0 {
+            0
+        } else {
+            (peak * 7 / max) as usize
+        };
+        out.push(BLOCKS[level]);
+    }
+    out
+}
+
 fn match_count(shown: &std::ops::Range<usize>, total: usize) -> String {
     if total == 1 {
         "1 match".into()
@@ -407,18 +496,43 @@ pub(super) fn inspector(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
     };
     let stats = &worker.stats;
     let now = app.data.now_ms();
-    let [identity, averages, _, observations] = Layout::vertical([
-        Constraint::Length(3),
-        Constraint::Length(4),
-        Constraint::Length(1),
-        Constraint::Min(0),
-    ])
-    .areas(inside);
+    let grouped = inside.height >= 20;
+    let (identity, avg_head, averages, obs_head, observations) = if grouped {
+        let [identity, _, avg_head, averages, _, obs_head, observations] = Layout::vertical([
+            Constraint::Length(3),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Length(4),
+            Constraint::Length(1),
+            Constraint::Length(1),
+            Constraint::Min(0),
+        ])
+        .areas(inside);
+        (
+            identity,
+            Some(avg_head.inner(Margin::new(1, 0))),
+            averages,
+            Some(obs_head.inner(Margin::new(1, 0))),
+            observations,
+        )
+    } else {
+        let [identity, averages, _, observations] = Layout::vertical([
+            Constraint::Length(3),
+            Constraint::Length(4),
+            Constraint::Length(1),
+            Constraint::Min(0),
+        ])
+        .areas(inside);
+        (identity, None, averages, None, observations)
+    };
     let headings = vec![
         Line::from(vec![
             Span::styled(&worker.name, bold(TEXT)),
             Span::raw("  "),
-            Span::styled(worker.state(), bold(worker_color(worker))),
+            Span::styled(
+                format!("[ {} ]", worker.state()),
+                bold(worker_color(worker)),
+            ),
         ]),
         Line::from(vec![
             Span::styled("Reported rate  ", Style::default().fg(MUTED)),
@@ -431,6 +545,9 @@ pub(super) fn inspector(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
             .wrap(Wrap { trim: false }),
         identity.inner(Margin::new(1, 0)),
     );
+    if let Some(head) = avg_head {
+        text(frame, head, "Averages", MUTED);
+    }
     value_rows(
         frame,
         averages,
@@ -441,18 +558,58 @@ pub(super) fn inspector(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
             ("24h average", rate(stats.avg_24h)),
         ],
     );
-    value_rows(
-        frame,
-        observations,
-        &[
-            ("Last share", last_share(worker, now)),
-            ("Heartbeat", age(worker.last_heart_beat, now)),
-            ("Active miners", count(worker.active_miners)),
-            ("Valid shares", count(stats.valid_shares)),
-            ("Invalid shares", count(stats.invalid_shares)),
-            ("Stale shares", count(stats.stale_shares)),
-        ],
-    );
+    if let Some(head) = obs_head {
+        text(frame, head, "Shares and timing", MUTED);
+    }
+    let valid = stats.valid_shares.unwrap_or(0);
+    let invalid = stats.invalid_shares.unwrap_or(0);
+    let stale = stats.stale_shares.unwrap_or(0);
+    let observations_rows = [
+        ("Last share", last_share(worker, now)),
+        ("Heartbeat", age(worker.last_heart_beat, now)),
+        ("Active miners", count(worker.active_miners)),
+        ("Valid shares", count(stats.valid_shares)),
+        ("Invalid shares", count(stats.invalid_shares)),
+        ("Stale shares", count(stats.stale_shares)),
+        (
+            "Share quality",
+            share_quality(valid + invalid + stale, valid),
+        ),
+    ];
+    if grouped {
+        let [rows, _, spark] = Layout::vertical([
+            Constraint::Length(7),
+            Constraint::Length(1),
+            Constraint::Min(3),
+        ])
+        .areas(observations);
+        value_rows(frame, rows, &observations_rows);
+        let series = app
+            .data
+            .worker_chart(app.mode, Range::Day, Some(&worker.name));
+        let [label, bars] =
+            Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(spark);
+        let tail = series
+            .points
+            .iter()
+            .rev()
+            .find_map(|point| point.rate)
+            .unwrap_or(0);
+        text(
+            frame,
+            label.inner(Margin::new(1, 0)),
+            format!("24h rate  {}", rate(Some(tail))),
+            MUTED,
+        );
+        text(
+            frame,
+            bars.inner(Margin::new(1, 0)),
+            sparkline(&series.points, bars.width.saturating_sub(2)),
+            ORANGE,
+        );
+    } else {
+        value_rows(frame, observations, &observations_rows);
+    }
 }
 
 pub(super) fn wallet(

@@ -966,4 +966,41 @@ mod tests {
         assert!(screen.contains("DEMO · captured 06 Dec 05:55 UTC"));
         assert!(screen.contains("HashVault · ends 06 Dec 06:12 UTC"));
     }
+
+    #[test]
+    fn worker_state_renders_as_a_bounded_chip_in_both_tables() {
+        let mut app = App::default();
+        let screen = render_text(&app, 144, 40);
+        assert!(
+            screen.contains("[● Online ]"),
+            "roster chip with state mark"
+        );
+
+        app.route = Route::Workers;
+        let screen = render_text(&app, 144, 40);
+        assert!(screen.contains("[● Online ]"), "workers roster chip");
+        assert!(screen.contains("[ Online ]"), "inspector chip");
+    }
+
+    #[test]
+    fn workers_panels_group_rows_and_summarize_the_fleet() {
+        let mut app = App::default();
+        app.route = Route::Workers;
+        let screen = render_text(&app, 144, 40);
+        assert!(screen.contains("Averages") && screen.contains("Shares and timing"));
+        assert!(
+            screen.contains("24h rate"),
+            "sparkline section fills the panel"
+        );
+        assert!(screen.contains("Fleet shares"));
+        assert!(
+            screen.contains("77,345"),
+            "valid shares total across the fleet"
+        );
+        assert!(screen.contains("99.66%"), "fleet share quality");
+        assert!(
+            screen.contains("Share quality"),
+            "per-worker quality in inspector"
+        );
+    }
 }
