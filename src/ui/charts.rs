@@ -54,7 +54,7 @@ impl Plot {
         let x = u128::from(cell / 2)
             + u128::from(width.saturating_sub(cell)) * u128::from(ts.saturating_sub(self.start))
                 / span;
-        x.min(u128::from(width.saturating_sub(1))) as i32
+        x.min(u128::from(width.saturating_sub(cell + 1))) as i32
     }
 
     pub(crate) fn time_ticks(&self) -> impl Iterator<Item = u64> {
@@ -356,6 +356,26 @@ mod tests {
     use std::borrow::Cow;
 
     use super::*;
+
+    #[test]
+    fn projection_keeps_a_column_between_the_last_sample_and_the_border() {
+        let plot = Plot {
+            area: Rect::new(0, 0, 10, 4),
+            local: false,
+            selected: None,
+            segments: Vec::new(),
+            start: 0,
+            end: 1_000,
+            step: 500,
+        };
+        assert_eq!(plot.x_at(0, 10), 0);
+        assert_eq!(plot.x_at(500, 10), 4);
+        assert_eq!(
+            plot.x_at(1_000, 10),
+            8,
+            "final sample stays one column clear"
+        );
+    }
 
     #[test]
     fn scale_and_bucket_keep_rate_units_spikes_zeroes_and_gaps() {
