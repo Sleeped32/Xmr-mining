@@ -1,0 +1,85 @@
+# M10 visual and UX refinement plan
+
+**Date** 2026-12-08 · **Depends on** M09 (`e3ac4aa`) · **Status** Planned; the Scope B/C split is pending the user's pick.
+
+**Goal** Close the visual gaps verified in the 2026-12-08 vision review and layer in keyboard-first quality-of-life features, without changing data contracts or collection behavior.
+
+**Evidence** A vision-capable subagent (`opencode-go/hy4-flash`, the best-output/lowest-cost vision model tested) reviewed full-screen Kitty captures of all three tabs against [UI-DESIGN.md](../../../UI-DESIGN.md). Every checkable transcription matched an independent tmux ground-truth capture of the live app, and the defects below were either cross-confirmed by a second model or verified in source. Scope A items are those verified findings.
+
+## Scope A — Verified visual fixes (M10 core)
+
+1. **Overview rail density.** `Wallet and payout` runs roughly half empty below the payout track while `Wallet share counters` sits in a compressed strip underneath. Fold the counters into the rail's empty lower half, or hand the reclaimed height to the plot, restoring the documented 70/30 density.
+2. **Workers vertical balance.** Fleet rows end about a quarter of the way down while borders run to the bottom of both panels. Space out the fleet and inspector rows, or bound them in grouped blocks.
+3. **History marker inset.** Pull the focused sample cursor-line and diamond one cell inward from the plot's right border so the affordances stay unambiguous.
+4. **Worker-state chips.** Render `Online`/offline as an explicit chip (background or boundary plus label) in both tables, replacing the bare `● Online`.
+5. **Clock labeling.** The header (`DEMO · 06 Dec 05:55 UTC`) and the chart subtitle (`06 Dec 06:12 UTC`) read as contradictory. Label one as capture time and the other as window end.
+6. **Caret artifact.** A visible I-beam appears in the sub-header row on all tabs even though `terminal.rs` sends `Hide` at startup. Reproduce in a clean Kitty window first; fix only if real. Suspects: kitty-graphics `MoveTo` interplay, or a capture-method artifact.
+
+## Scope B — UX quick wins (proposed M10 core; all small)
+
+**Keyboard and navigation**
+7. `Esc` as universal back: closes the overlay and clears the active filter.
+8. `h/j/k/l` alongside arrow keys everywhere.
+9. `g`/`G` (or Home/End) jump to the first/last fleet row.
+10. Enter on an Overview row deep-links to Workers with that worker selected.
+11. A key on the inspector opens History scoped to that worker.
+12. `s` cycles table sort: name, current rate, last share, stale.
+13. Incremental type-to-filter with a live match count.
+14. `Space` pauses auto-refresh for reading, with a `PAUSED` badge.
+
+**Information, from existing fields only**
+15. Share-quality percentage (stale + invalid vs valid) per worker and fleet-wide.
+16. Hashrate-drop marker when a worker's current rate falls well below its 1 h average.
+17. Payout ETA extrapolated from the recent credited rate against the 0.005 threshold.
+18. Fleet-strip freshness gradations: green under 60 s, amber under 5 min, red stale.
+
+**Environment (kitty/Sway)**
+19. Dynamic terminal title (`HashVault · 10.08 kH/s · 2/2 online`); the title currently stays at the launch program name.
+20. `c` copies the wallet address and `C` the selected worker name via OSC 52 (also works over SSH).
+
+**Onboarding and state**
+21. Without `HASHVAULT_WALLET`, a one-line footer hint shows how to enable live mode.
+22. Refresh status line: last attempt age, a spinner during fetch, and a short error text on failure.
+
+## Scope C — Backlog (promote by user pick into M10 or later)
+
+**Data and metrics**
+23. Inspector sparkline: per-worker 24 h mini-chart from SQLite history. (M)
+24. Worker first-seen and session age in the inspector. (S)
+25. Previous-period ghost line on the wallet chart. (M)
+26. Plot smoothing toggle. (S)
+27. Daily and weekly credited-XMR projection readout. (S)
+28. Demo replay speed keys and jump-to-start. (S)
+
+**Configuration and persistence**
+29. XDG config file: default tab, range, refresh cadence, accent choices. (M)
+30. Wallet profiles: save and switch multiple wallets in-UI; stored locally only. (M)
+31. History retention setting with prune and vacuum maintenance. (S)
+32. Export worker history to CSV/JSON into the XDG data dir, with the path shown. (S)
+33. Local worker aliases displayed in both tables. (S)
+34. Relative/absolute timestamp toggle (`t`). (S)
+
+**Notifications**
+35. `notify-send` on worker offline/recovery, toggleable. (M)
+36. OSC 9/777 as the transport-independent fallback. (S)
+37. Per-worker alert thresholds. (M)
+
+**Help and empty states**
+38. `?` overlay grouped by tab with one-line descriptions. (S)
+39. Empty-state guidance lines per tab. (S)
+
+## Needs a decision before promotion
+
+- **USD/fiat earnings** — requires a new external price API (dependency and privacy trade-off).
+- **Pool-wide stats and network hashrate** — requires new HashVault endpoints documented in [HASHVAULT-API.md](../../../HASHVAULT-API.md) first.
+- **Background collector service** (systemd user unit) — an architectural decision per [ARCHITECTURE.md](../../../ARCHITECTURE.md); changes when data is captured.
+- **Mouse support** (click and scroll) — additive only; the project stays keyboard-first.
+- **Multi-wallet aggregate view** — depends on wallet profiles (30).
+
+## Non-goals for M10
+
+No new external APIs, no background collection service, no mouse-first interaction, no theme engine, no changes to the documented wallet requests, and no new dependencies beyond what a promoted feature requires.
+
+## Validation
+
+`CARGO_TARGET_DIR="$PWD/target/check-m10" ./scripts/check.sh` (formatting, locked offline debug and release builds, strict Clippy, the Rust test suite, and the offline PTY checks) plus fresh Kitty captures for each changed view at wide and 64 × 20, and a `milestones/M10-…` report recording the Git range, decisions, validation, and the updated handoff.
