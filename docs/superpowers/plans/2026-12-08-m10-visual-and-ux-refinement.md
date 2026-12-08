@@ -1,6 +1,6 @@
 # M10 visual and UX refinement plan
 
-**Date** 2026-12-08 · **Depends on** M09 (`e3ac4aa`) · **Status** Planned; the Scope B/C split is pending the user's pick.
+**Date** 2026-12-08 · **Depends on** M09 (`e3ac4aa`) · **Status** Approved on 2026-12-08. M10 ships Scope A, Scope B, items 23 (inspector sparkline), 32 (CSV/JSON export), 38 (grouped help overlay), and additive mouse support. The Overview rail fix folds the share counters in. Pool-wide stats (M11), USD earnings (M12), and the background collector (M13) are approved and follow M10.
 
 **Goal** Close the visual gaps verified in the 2026-12-08 vision review and layer in keyboard-first quality-of-life features, without changing data contracts or collection behavior.
 
@@ -8,14 +8,14 @@
 
 ## Scope A — Verified visual fixes (M10 core)
 
-1. **Overview rail density.** `Wallet and payout` runs roughly half empty below the payout track while `Wallet share counters` sits in a compressed strip underneath. Fold the counters into the rail's empty lower half, or hand the reclaimed height to the plot, restoring the documented 70/30 density.
+1. **Overview rail density.** `Wallet and payout` runs roughly half empty below the payout track while `Wallet share counters` sits in a compressed strip underneath. Fold the counters into the rail's empty lower half — the approved approach — restoring the documented 70/30 density.
 2. **Workers vertical balance.** Fleet rows end about a quarter of the way down while borders run to the bottom of both panels. Space out the fleet and inspector rows, or bound them in grouped blocks.
 3. **History marker inset.** Pull the focused sample cursor-line and diamond one cell inward from the plot's right border so the affordances stay unambiguous.
 4. **Worker-state chips.** Render `Online`/offline as an explicit chip (background or boundary plus label) in both tables, replacing the bare `● Online`.
 5. **Clock labeling.** The header (`DEMO · 06 Dec 05:55 UTC`) and the chart subtitle (`06 Dec 06:12 UTC`) read as contradictory. Label one as capture time and the other as window end.
 6. **Caret artifact.** A visible I-beam appears in the sub-header row on all tabs even though `terminal.rs` sends `Hide` at startup. Reproduce in a clean Kitty window first; fix only if real. Suspects: kitty-graphics `MoveTo` interplay, or a capture-method artifact.
 
-## Scope B — UX quick wins (proposed M10 core; all small)
+## Scope B — UX quick wins (approved M10 core; all small)
 
 **Keyboard and navigation**
 7. `Esc` as universal back: closes the overlay and clears the active filter.
@@ -41,10 +41,15 @@
 21. Without `HASHVAULT_WALLET`, a one-line footer hint shows how to enable live mode.
 22. Refresh status line: last attempt age, a spinner during fetch, and a short error text on failure.
 
-## Scope C — Backlog (promote by user pick into M10 or later)
+## Promoted from the backlog on 2026-12-08
+
+23. **Inspector sparkline** — per-worker 24 h mini-chart drawn from local SQLite history. (M)
+32. **CSV/JSON export** — export worker history into the XDG data dir, with the path shown. (S)
+38. **Grouped `?` help overlay** — grouped by tab with one-line descriptions. (S)
+
+## Scope C — Remaining backlog
 
 **Data and metrics**
-23. Inspector sparkline: per-worker 24 h mini-chart from SQLite history. (M)
 24. Worker first-seen and session age in the inspector. (S)
 25. Previous-period ghost line on the wallet chart. (M)
 26. Plot smoothing toggle. (S)
@@ -55,7 +60,6 @@
 29. XDG config file: default tab, range, refresh cadence, accent choices. (M)
 30. Wallet profiles: save and switch multiple wallets in-UI; stored locally only. (M)
 31. History retention setting with prune and vacuum maintenance. (S)
-32. Export worker history to CSV/JSON into the XDG data dir, with the path shown. (S)
 33. Local worker aliases displayed in both tables. (S)
 34. Relative/absolute timestamp toggle (`t`). (S)
 
@@ -65,20 +69,19 @@
 37. Per-worker alert thresholds. (M)
 
 **Help and empty states**
-38. `?` overlay grouped by tab with one-line descriptions. (S)
 39. Empty-state guidance lines per tab. (S)
 
-## Needs a decision before promotion
+## Decisions recorded on 2026-12-08
 
-- **USD/fiat earnings** — requires a new external price API (dependency and privacy trade-off).
-- **Pool-wide stats and network hashrate** — requires new HashVault endpoints documented in [HASHVAULT-API.md](../../../HASHVAULT-API.md) first.
-- **Background collector service** (systemd user unit) — an architectural decision per [ARCHITECTURE.md](../../../ARCHITECTURE.md); changes when data is captured.
-- **Mouse support** (click and scroll) — additive only; the project stays keyboard-first.
-- **Multi-wallet aggregate view** — depends on wallet profiles (30).
+- **Mouse support** (click and scroll) — approved for M10; additive only, the keyboard stays primary.
+- **Pool-wide stats and network hashrate** — approved as **M11**; requires new HashVault endpoints documented in [HASHVAULT-API.md](../../../HASHVAULT-API.md) first.
+- **USD/fiat earnings** — approved as **M12**; requires choosing an external price API (dependency and privacy trade-off) at that milestone's start.
+- **Background collector service** (systemd user unit) — approved as **M13**; an architectural decision per [ARCHITECTURE.md](../../../ARCHITECTURE.md); changes when data is captured.
+- **Multi-wallet aggregate view** — still parked; depends on wallet profiles (30).
 
 ## Non-goals for M10
 
-No new external APIs, no background collection service, no mouse-first interaction, no theme engine, no changes to the documented wallet requests, and no new dependencies beyond what a promoted feature requires.
+No new external APIs, no background collection service, no theme engine, no changes to the documented wallet requests, and no new dependencies. Mouse support stays additive — the keyboard remains the primary interface.
 
 ## Validation
 
