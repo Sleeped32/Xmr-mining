@@ -250,7 +250,7 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
             };
             (format!("Reported workers · {summary}"), TEXT)
         }
-        RosterState::Fresh => ("Reported workers".into(), TEXT),
+        RosterState::Fresh => (app.roster_sort.title().into(), TEXT),
         RosterState::Stale if !show_footer => {
             let last = age(roster.last_complete(), app.data.now_ms());
             let title = if shown.len() < rows.len() {

@@ -12,6 +12,16 @@ use event::{Events, Input};
 use ratatui::layout::{Position, Rect};
 use ui::layout::Profile;
 
+fn copy_to_clipboard(text: &str) -> io::Result<()> {
+    use base64::Engine as _;
+    use std::io::Write as _;
+
+    let payload = base64::engine::general_purpose::STANDARD.encode(text);
+    let mut stdout = io::stdout();
+    write!(stdout, "\x1b]52;c;{payload}\x1b\\")?;
+    stdout.flush()
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(status) => ExitCode::from(status),
@@ -70,6 +80,9 @@ fn run() -> io::Result<u8> {
                             Response::Quit => return Ok(0),
                             Response::Redraw => redraw = true,
                             Response::Unchanged => {}
+                            Response::Copy(text) => {
+                                copy_to_clipboard(&text)?;
+                            }
                         },
                         Input::Resize(width, height) => {
                             graphics.clear();

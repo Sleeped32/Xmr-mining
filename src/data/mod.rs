@@ -31,6 +31,13 @@ impl DashboardData {
         }
     }
 
+    pub(crate) fn wallet(&self) -> Option<&str> {
+        match self {
+            Self::Demo(_) => None,
+            Self::Live(live) => Some(live.wallet()),
+        }
+    }
+
     pub(crate) fn is_live(&self) -> bool {
         matches!(self, Self::Live(_))
     }

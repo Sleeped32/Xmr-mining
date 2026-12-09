@@ -111,6 +111,10 @@ impl Live {
         Self::start(config.wallet, &config.path, HashVault::new())
     }
 
+    pub(crate) fn wallet(&self) -> &str {
+        &self.wallet
+    }
+
     fn start(wallet: String, path: &Path, client: HashVault) -> io::Result<Self> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             let mut builder = fs::DirBuilder::new();
