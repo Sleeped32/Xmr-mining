@@ -6,6 +6,24 @@
 
 **Evidence** A vision-capable subagent (`opencode-go/hy4-flash`, the best-output/lowest-cost vision model tested) reviewed full-screen Kitty captures of all three tabs against [UI-DESIGN.md](../../../UI-DESIGN.md). Every checkable transcription matched an independent tmux ground-truth capture of the live app, and the defects below were either cross-confirmed by a second model or verified in source. Scope A items are those verified findings.
 
+## Progress (updated 2026-12-09)
+
+Branch `opencode/m10-visual-ux` (scope base `82274a1`, tip `ee29ca2`, pushed). Gate: `CARGO_TARGET_DIR="$PWD/target/check-m10" ./scripts/check.sh` exit 0 — 55 Rust tests, 8 PTY checks, strict Clippy.
+
+**Landed**
+- A1 rail fold-in, A5 clock labels — `a005a33`
+- A2 grouped Workers panels + fleet shares, A4 state chips, B15 share quality, 23 inspector sparkline — `7cb38ba`
+- A3 focused-marker inset (both render paths) — `3ecfdcd`
+- B7 Esc clears the filter first, B8 j/k/h/l, B9 g/G jumps, B12 `s` sort cycle, B14 Space pause, B20 `c`/`C` OSC 52 copy — `ee29ca2`
+- A6 closed as a capture-method artifact, not a defect: a pointer-free framebuffer capture shows no caret; the bar seen in the reviewed screenshots was the mouse pointer. No code change.
+- B10 (Enter deep-link) and B11 (`h` worker history) verified already implemented.
+
+**Remaining**
+- B13 filter match count; B16 hashrate-drop marker; B17 payout ETA; B18 freshness gradations; B19 dynamic terminal title; B21 live-mode hint; B22 refresh status line.
+- Promoted items: 32 CSV/JSON export; 38 grouped `?` help overlay.
+- Mouse support (additive, keyboard stays primary).
+- Final validation (fresh wide + 64 × 20 Kitty captures), the `milestones/M10` report, updated handoff, and the merge to `main`.
+
 ## Scope A — Verified visual fixes (M10 core)
 
 1. **Overview rail density.** `Wallet and payout` runs roughly half empty below the payout track while `Wallet share counters` sits in a compressed strip underneath. Fold the counters into the rail's empty lower half — the approved approach — restoring the documented 70/30 density.
