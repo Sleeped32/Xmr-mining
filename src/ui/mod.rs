@@ -20,6 +20,19 @@ use theme::*;
 pub(crate) struct Presentation {
     pub(crate) plot: Option<Plot>,
     pub(crate) headline: Option<Headline>,
+    pub(crate) hits: Vec<Hit>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum HitAction {
+    Route(Route),
+    Select { first: usize, archive: bool },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Hit {
+    pub(crate) area: Rect,
+    pub(crate) action: HitAction,
 }
 
 pub(crate) struct Headline {
@@ -52,22 +65,24 @@ pub(crate) fn render(
         Constraint::Length(2),
     ])
     .areas(area);
-    header_bar(frame, header, app);
+    let mut hits = Vec::new();
+    header_bar(frame, header, app, &mut hits);
     let body = body.inner(Margin::new(
         if profile == Profile::Stacked { 1 } else { 2 },
         0,
     ));
     let picker = app.archive_picker(profile);
     let modal = app.overlay.is_some() || app.inspector_overlay(profile) || picker;
-    let presentation = match app.route {
-        Route::Overview => overview(frame, body, app, profile, cell_style),
+    let mut presentation = match app.route {
+        Route::Overview => overview(frame, body, app, profile, cell_style, &mut hits),
         Route::Workers => {
-            workers(frame, body, app, profile, modal);
+            workers(frame, body, app, profile, modal, &mut hits);
             Presentation::default()
         }
         Route::History => Presentation {
-            plot: history(frame, body, app, profile, cell_style),
+            plot: history(frame, body, app, profile, cell_style, &mut hits),
             headline: None,
+            hits: Vec::new(),
         },
     };
     footer_bar(frame, footer, app, profile);
@@ -80,8 +95,12 @@ pub(crate) fn render(
     } else if picker {
         let region = layout::centered(area, area.width.saturating_sub(4).min(76), 16);
         frame.render_widget(Clear, region);
-        panels::catalogue(frame, region, app, true, true);
+        panels::catalogue(frame, region, app, true, true, &mut Vec::new());
     }
+    if modal {
+        hits.clear();
+    }
+    presentation.hits = hits;
     if modal {
         Presentation::default()
     } else {
@@ -89,7 +108,7 @@ pub(crate) fn render(
     }
 }
 
-fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
+fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App, hits: &mut Vec<Hit>) {
     let [nav, divider, context] = Layout::vertical([Constraint::Length(1); 3]).areas(area);
     frame.render_widget(Block::default().style(Style::default().bg(CHROME)), area);
     let nav = nav.inner(Margin::new(1, 0));
@@ -102,8 +121,13 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
         Span::styled(" HV ", bold(INK).bg(ORANGE)),
         Span::styled("  HashVault ", bold(TEXT)),
     ];
+    let mut tab_x = links.x;
+    for span in &items {
+        tab_x += span.width() as u16;
+    }
     if nav.width >= 104 {
         items.push(Span::styled(" / MONERO     ", Style::default().fg(MUTED)));
+        tab_x += 14;
     }
     for (index, route) in Route::ALL.into_iter().enumerate() {
         let style = if app.route == route {
@@ -116,6 +140,11 @@ fn header_bar(frame: &mut Frame<'_>, area: Rect, app: &App) {
         } else {
             format!(" {} {} ", index + 1, route.title())
         };
+        hits.push(Hit {
+            area: Rect::new(tab_x, links.y, label.len() as u16, 1),
+            action: HitAction::Route(route),
+        });
+        tab_x += label.len() as u16 + 1;
         items.push(Span::styled(label, style));
         items.push(Span::raw(" "));
     }
@@ -161,6 +190,7 @@ fn overview(
     app: &App,
     profile: Profile,
     cell_style: CellStyle,
+    hits: &mut Vec<Hit>,
 ) -> Presentation {
     let chart_focused = app.focus() == Pane::Chart && app.overlay.is_none();
     let roster_focused = app.focus() == Pane::Roster && app.overlay.is_none();
@@ -224,10 +254,11 @@ fn overview(
             ]),
             MUTED,
         );
-        panels::roster(frame, roster, app, roster_focused);
+        panels::roster(frame, roster, app, roster_focused, hits);
         return Presentation {
             plot: rendered,
             headline: None,
+            hits: Vec::new(),
         };
     }
 
@@ -299,10 +330,11 @@ fn overview(
     } else {
         panels::wallet(frame, rail, app, false, false);
     }
-    panels::roster(frame, roster, app, roster_focused);
+    panels::roster(frame, roster, app, roster_focused, hits);
     Presentation {
         plot: rendered,
         headline,
+        hits: Vec::new(),
     }
 }
 
@@ -323,7 +355,14 @@ fn headline_slot(first: Rect, value: &str) -> Option<Headline> {
     })
 }
 
-fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal: bool) {
+fn workers(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    profile: Profile,
+    modal: bool,
+    hits: &mut Vec<Hit>,
+) {
     let [_, summary, _, body] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Length(4),
@@ -357,7 +396,13 @@ fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal
             Layout::horizontal([Constraint::Percentage(61), Constraint::Percentage(39)])
                 .spacing(1)
                 .areas(body);
-        panels::roster(frame, roster, app, !modal && app.focus() == Pane::Roster);
+        panels::roster(
+            frame,
+            roster,
+            app,
+            !modal && app.focus() == Pane::Roster,
+            hits,
+        );
         panels::inspector(
             frame,
             details,
@@ -365,7 +410,7 @@ fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal
             !modal && app.focus() == Pane::Inspector,
         );
     } else {
-        panels::roster(frame, body, app, !modal);
+        panels::roster(frame, body, app, !modal, hits);
     }
 }
 
@@ -375,6 +420,7 @@ fn history(
     app: &App,
     profile: Profile,
     cell_style: CellStyle,
+    hits: &mut Vec<Hit>,
 ) -> Option<Plot> {
     let [scope, _, body] = Layout::vertical([
         Constraint::Length(1),
@@ -432,6 +478,7 @@ fn history(
             app,
             app.focus() == Pane::Catalogue && app.overlay.is_none(),
             false,
+            hits,
         );
         plot
     } else {
@@ -1142,5 +1189,32 @@ mod tests {
         assert!(screen.contains("Workers"));
         assert!(screen.contains("History"));
         assert!(screen.contains("e/E Export"));
+    }
+
+    #[test]
+    fn render_publishes_tab_and_roster_hits() {
+        let app = App::default();
+        let mut terminal = Terminal::new(TestBackend::new(144, 40)).unwrap();
+        let mut presentation = Presentation::default();
+        terminal
+            .draw(|frame| {
+                presentation = render(frame, &app, Profile::Wide, CellStyle::Braille);
+            })
+            .unwrap();
+        let routes: Vec<Route> = presentation
+            .hits
+            .iter()
+            .filter_map(|hit| match hit.action {
+                HitAction::Route(route) => Some(route),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(routes, [Route::Overview, Route::Workers, Route::History]);
+        assert!(
+            presentation
+                .hits
+                .iter()
+                .any(|hit| matches!(hit.action, HitAction::Select { .. }))
+        );
     }
 }

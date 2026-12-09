@@ -22,6 +22,26 @@ fn copy_to_clipboard(text: &str) -> io::Result<()> {
     stdout.flush()
 }
 
+/// Applies a key or mouse response. Returns `false` when the app should quit.
+fn apply_response(app: &mut App, response: Response, redraw: &mut bool) -> io::Result<bool> {
+    match response {
+        Response::Quit => return Ok(false),
+        Response::Redraw => *redraw = true,
+        Response::Unchanged => {}
+        Response::Copy(text) => copy_to_clipboard(&text)?,
+        Response::Export(format) => {
+            let dir = data::export::default_dir();
+            let note = match data::export::write(&app.data, app.mode, app.range(), format, &dir) {
+                Ok(path) => format!("exported {}", path.display()),
+                Err(error) => format!("export failed: {error}"),
+            };
+            app.set_status_note(note);
+            *redraw = true;
+        }
+    }
+    Ok(true)
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(status) => ExitCode::from(status),
@@ -82,29 +102,18 @@ fn run() -> io::Result<u8> {
                     };
                     let Some(event) = input else { break };
                     match event {
-                        Input::Key(key) => match app.handle_key(key, profile) {
-                            Response::Quit => return Ok(0),
-                            Response::Redraw => redraw = true,
-                            Response::Unchanged => {}
-                            Response::Copy(text) => {
-                                copy_to_clipboard(&text)?;
+                        Input::Key(key) => {
+                            let response = app.handle_key(key, profile);
+                            if !apply_response(&mut app, response, &mut redraw)? {
+                                return Ok(0);
                             }
-                            Response::Export(format) => {
-                                let dir = data::export::default_dir();
-                                let note = match data::export::write(
-                                    &app.data,
-                                    app.mode,
-                                    app.range(),
-                                    format,
-                                    &dir,
-                                ) {
-                                    Ok(path) => format!("exported {}", path.display()),
-                                    Err(error) => format!("export failed: {error}"),
-                                };
-                                app.set_status_note(note);
-                                redraw = true;
+                        }
+                        Input::Mouse(mouse) => {
+                            let response = app.handle_mouse(mouse, &presentation.hits, profile);
+                            if !apply_response(&mut app, response, &mut redraw)? {
+                                return Ok(0);
                             }
-                        },
+                        }
                         Input::Resize(width, height) => {
                             graphics.clear();
                             profile = Profile::from_size(width, height);

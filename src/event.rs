@@ -1,6 +1,6 @@
 use std::{io, time::Duration};
 
-use crossterm::event::{self, Event, KeyEvent, KeyEventKind};
+use crossterm::event::{self, Event, KeyEvent, KeyEventKind, MouseEvent};
 #[cfg(unix)]
 use std::sync::{
     Arc,
@@ -9,6 +9,7 @@ use std::sync::{
 
 pub(crate) enum Input {
     Key(KeyEvent),
+    Mouse(MouseEvent),
     Resize(u16, u16),
     Exit(u8),
 }
@@ -62,6 +63,7 @@ impl Events {
         }
         match event::read() {
             Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => Ok(Some(Input::Key(key))),
+            Ok(Event::Mouse(mouse)) => Ok(Some(Input::Mouse(mouse))),
             Ok(Event::Resize(width, height)) => Ok(Some(Input::Resize(width, height))),
             Ok(_) => Ok(None),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => Ok(None),

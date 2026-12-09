@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) use crate::data::Range;
@@ -223,6 +223,83 @@ impl App {
 
     pub(crate) fn set_status_note(&mut self, note: String) {
         self.status_note = Some(note);
+    }
+
+    pub(crate) fn handle_mouse(
+        &mut self,
+        event: MouseEvent,
+        hits: &[crate::ui::Hit],
+        profile: Profile,
+    ) -> Response {
+        let stepped = match event.kind {
+            MouseEventKind::ScrollUp => Some(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)),
+            MouseEventKind::ScrollDown => Some(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE)),
+            _ => None,
+        };
+        if let Some(key) = stepped {
+            return self.handle_key(key, profile);
+        }
+        if !matches!(
+            event.kind,
+            MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Drag(MouseButton::Left)
+        ) {
+            return Response::Unchanged;
+        }
+        for hit in hits {
+            if event.column >= hit.area.x
+                && event.column < hit.area.x + hit.area.width
+                && event.row >= hit.area.y
+                && event.row < hit.area.y + hit.area.height
+            {
+                return match &hit.action {
+                    crate::ui::HitAction::Route(route) => {
+                        let route = *route;
+                        self.switch(route)
+                    }
+                    crate::ui::HitAction::Select { first, archive } => {
+                        let offset = usize::from(event.row.saturating_sub(hit.area.y));
+                        self.select_visible_row(first + offset, *archive)
+                    }
+                };
+            }
+        }
+        Response::Unchanged
+    }
+
+    fn select_visible_row(&mut self, index: usize, archive: bool) -> Response {
+        let slot = self.mode.index();
+        if archive {
+            let names = self.archive_names().collect::<Vec<_>>();
+            let Some(name) = names.get(index) else {
+                return Response::Unchanged;
+            };
+            if self.selected_history[slot].as_deref() == Some(*name) {
+                return Response::Unchanged;
+            }
+            self.selected_history[slot] = Some((*name).to_owned());
+            return Response::Redraw;
+        }
+        let rows = self.roster_rows().collect::<Vec<_>>();
+        let Some(row) = rows.get(index) else {
+            return Response::Unchanged;
+        };
+        let name = row.name.clone();
+        let filtered = !self.roster_query().is_empty();
+        let current = if filtered {
+            &self.selected_filtered_worker[slot]
+        } else {
+            &self.selected_worker[slot]
+        };
+        if current.as_deref() == Some(name.as_str()) {
+            return Response::Unchanged;
+        }
+        let choice = Some(name);
+        if filtered {
+            self.selected_filtered_worker[slot] = choice;
+        } else {
+            self.selected_worker[slot] = choice;
+        }
+        Response::Redraw
     }
 
     pub(crate) fn filter_match_hint(&self) -> Option<usize> {
@@ -1201,5 +1278,106 @@ mod tests {
             key(&mut app, KeyCode::Char('E')),
             Response::Export(crate::data::export::ExportFormat::Json)
         );
+    }
+
+    #[test]
+    fn mouse_clicks_switch_tabs_and_select_rows_while_scroll_steps() {
+        use ratatui::layout::Rect;
+
+        use crate::ui::{Hit, HitAction};
+
+        let mut app = App::default();
+        key(&mut app, KeyCode::Char('2'));
+
+        let scroll_down = crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::ScrollDown,
+            column: 40,
+            row: 20,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(
+            app.handle_mouse(scroll_down, &[], Profile::Wide),
+            Response::Redraw
+        );
+        assert_eq!(
+            app.selected_worker().map(|worker| worker.name.as_str()),
+            Some("worker-02")
+        );
+
+        let hits = vec![
+            Hit {
+                area: Rect::new(40, 0, 9, 1),
+                action: HitAction::Route(Route::History),
+            },
+            Hit {
+                area: Rect::new(2, 4, 80, 8),
+                action: HitAction::Select {
+                    first: 0,
+                    archive: false,
+                },
+            },
+        ];
+        let tab_click = crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: 44,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(
+            app.handle_mouse(tab_click, &hits, Profile::Wide),
+            Response::Redraw
+        );
+        assert_eq!(app.route, Route::History);
+
+        key(&mut app, KeyCode::Char('2'));
+        let row_click = crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: 10,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(
+            app.handle_mouse(row_click, &hits, Profile::Wide),
+            Response::Redraw
+        );
+        assert_eq!(
+            app.selected_worker().map(|worker| worker.name.as_str()),
+            Some("worker-01")
+        );
+
+        let miss = crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: 10,
+            row: 7,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(
+            app.handle_mouse(miss, &hits, Profile::Wide),
+            Response::Unchanged
+        );
+
+        let archive_hits = vec![Hit {
+            area: Rect::new(2, 4, 40, 6),
+            action: HitAction::Select {
+                first: 0,
+                archive: true,
+            },
+        }];
+        key(&mut app, KeyCode::Char('3'));
+        key(&mut app, KeyCode::Char('v'));
+        let expected = app.archive_names().next().map(str::to_owned);
+        let archive_click = crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column: 5,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        };
+        let response = app.handle_mouse(archive_click, &archive_hits, Profile::Wide);
+        assert_eq!(
+            app.selected_history[app.mode.index()],
+            expected,
+            "archive clicks pick the recorded worker under the cursor"
+        );
+        assert!(matches!(response, Response::Redraw | Response::Unchanged));
     }
 }

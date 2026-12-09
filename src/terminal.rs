@@ -2,6 +2,7 @@ use std::io::{self, IsTerminal, Stdout, Write};
 
 use crossterm::{
     cursor::{Hide, Show},
+    event::{DisableMouseCapture, EnableMouseCapture},
     execute,
     style::{Attribute, ResetColor, SetAttribute},
     terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
@@ -45,7 +46,7 @@ impl SessionModes {
         enable_raw()?;
         // A write can fail after putting the terminal in the alternate screen.
         self.alternate = true;
-        execute!(output, EnterAlternateScreen, Hide)
+        execute!(output, EnterAlternateScreen, Hide, EnableMouseCapture)
     }
 
     fn restore(
@@ -54,10 +55,11 @@ impl SessionModes {
         disable_raw: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<()> {
         let screen = if self.alternate {
+            let mouse = execute!(output, DisableMouseCapture);
             let leave = execute!(output, LeaveAlternateScreen);
             let cursor = execute!(output, Show);
             let style = execute!(output, SetAttribute(Attribute::Reset), ResetColor);
-            let result = leave.and(cursor).and(style);
+            let result = mouse.and(leave).and(cursor).and(style);
             self.alternate = result.is_err();
             result
         } else {
@@ -117,7 +119,15 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        assert!(output.starts_with(b"\x1b[?1049l\x1b[?25h"));
+        assert!(
+            output.starts_with(b"\x1b[?100"),
+            "mouse tracking is disabled first"
+        );
+        assert!(
+            output
+                .windows(b"\x1b[?1049l\x1b[?25h".len())
+                .any(|window| window == b"\x1b[?1049l\x1b[?25h")
+        );
         assert!(!raw.get());
         assert!(!modes.raw && !modes.alternate);
     }

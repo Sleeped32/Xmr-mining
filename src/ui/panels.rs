@@ -12,7 +12,7 @@ use crate::{
     data::{Mode, Range, RosterState, Sample, Worker},
 };
 
-use super::{panel, text, theme::*};
+use super::{Hit, HitAction, panel, text, theme::*};
 
 pub(super) fn rate(raw: Option<u64>) -> String {
     match raw {
@@ -247,7 +247,13 @@ fn visible_window(len: usize, selected: usize, height: u16) -> std::ops::Range<u
     start..start + visible
 }
 
-pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool) {
+pub(super) fn roster(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    focused: bool,
+    hits: &mut Vec<Hit>,
+) {
     let roster = app.data.roster(app.mode);
     let status = roster.state(app.data.now_ms());
     let rows = app.roster_rows().collect::<Vec<_>>();
@@ -264,6 +270,19 @@ pub(super) fn roster(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool
         selected.unwrap_or(0),
         body_height - u16::from(show_footer),
     );
+    let body = Rect::new(
+        area.x + 1,
+        area.y + 2,
+        area.width.saturating_sub(2),
+        body_height,
+    );
+    hits.push(Hit {
+        area: body,
+        action: HitAction::Select {
+            first: shown.start,
+            archive: false,
+        },
+    });
     let span = || format!("{}–{} of {}", shown.start + 1, shown.end, rows.len());
     let (title, color) = match status {
         RosterState::Fresh if needs_summary && !show_footer => {
@@ -866,7 +885,14 @@ pub(super) fn filter_row(
     frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool, picker: bool) {
+pub(super) fn catalogue(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    app: &App,
+    focused: bool,
+    picker: bool,
+    hits: &mut Vec<Hit>,
+) {
     let title = if picker {
         "Archive picker"
     } else {
@@ -903,6 +929,13 @@ pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
         selected.unwrap_or(0),
         body.height - u16::from(show_count),
     );
+    hits.push(Hit {
+        area: body,
+        action: HitAction::Select {
+            first: shown.start,
+            archive: true,
+        },
+    });
     for (offset, index) in shown.clone().enumerate() {
         let worker_name = names[index];
         let row = Rect::new(body.x, body.y + offset as u16, body.width, 1);
