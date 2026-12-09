@@ -33,7 +33,9 @@ Focus the chart to use `[` / `]` for range and `←` / `→` for individual samp
 
 Press `/` in Workers or Worker History to edit a case-insensitive name filter. Press Enter to apply, Esc to cancel, or Ctrl+U then Enter to clear. To find a worker that has disappeared from the reported roster, open History with `3`, use `v` to switch to Worker History if needed, and Tab to the catalogue or picker. Select the worker and press Enter to inspect its local samples.
 
-The header and chart each show their capture time. The replay badge identifies simulated roster transitions, and worker names are fixture aliases. Run `cargo test --locked --offline` for state and layout checks and `python3 tests/pty_shell.py` after building for terminal lifecycle checks on Linux.
+The roster sorts with `s` (reported order, name, rate, last share, stale), jumps with `g` and `G`, and moves with `j`/`k` as well as the arrow keys. `Space` pauses auto-refresh for reading, `Esc` clears an active filter before going back, `c` copies the live wallet address and `C` the selected worker name through OSC 52, and `e` / `E` export worker history to CSV or JSON under the XDG data directory with the path shown in the footer. The mouse is additive: click the header tabs, click or drag rows to select, and scroll to step rows or samples. The wallet rail shows the payout ETA from the recent credited rate, and the terminal title carries the current rate and fleet status.
+
+The header labels the roster capture time and the chart labels its window end, so the two clocks are distinct by design. The replay badge identifies simulated roster transitions, and worker names are fixture aliases. Run `cargo test --locked --offline` for state and layout checks and `python3 tests/pty_shell.py` after building for terminal lifecycle checks on Linux.
 
 ## Project documents
 
