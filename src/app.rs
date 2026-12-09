@@ -218,6 +218,30 @@ impl App {
         &self.archive_filter[self.mode.index()]
     }
 
+    pub(crate) fn filter_match_hint(&self) -> Option<usize> {
+        self.filter_edit.as_ref().map(|_| self.filter_match_count())
+    }
+
+    fn filter_match_count(&self) -> usize {
+        let Some(edit) = self.filter_edit.as_ref() else {
+            return 0;
+        };
+        let query = edit.draft.to_lowercase();
+        if self.route == Route::Workers {
+            self.data
+                .roster(self.mode)
+                .rows()
+                .iter()
+                .filter(|row| matches_query(&row.name, &query))
+                .count()
+        } else {
+            self.data
+                .recorded_names(self.mode)
+                .filter(|name| matches_query(name, &query))
+                .count()
+        }
+    }
+
     pub(crate) fn archive_names(&self) -> impl Iterator<Item = &str> {
         let query = self.archive_query().to_lowercase();
         self.data

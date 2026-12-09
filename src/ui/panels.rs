@@ -132,12 +132,29 @@ pub(super) fn fleet_breakdown(app: &App) -> String {
                 .iter()
                 .filter(|worker| worker.offline.is_none())
                 .count();
+            let report_age = format!("· {} ago", age(roster.last_complete(), app.data.now_ms()));
             if unknown == 0 {
-                format!("{offline} reported offline")
+                format!("{offline} reported offline {report_age}")
             } else {
-                format!("{offline} offline · {unknown} unknown")
+                format!("{offline} offline · {unknown} unknown {report_age}")
             }
         }
+    }
+}
+
+pub(super) fn fleet_freshness(app: &App) -> Color {
+    let roster = app.data.roster(app.mode);
+    let now = app.data.now_ms();
+    match roster.state(now) {
+        RosterState::Unavailable | RosterState::Stale => AMBER,
+        RosterState::Fresh => match roster.last_complete() {
+            Some(complete) => match now.saturating_sub(complete) {
+                age if age < 60_000 => GREEN,
+                age if age < 300_000 => AMBER,
+                _ => CORAL,
+            },
+            None => MUTED,
+        },
     }
 }
 
@@ -178,7 +195,14 @@ impl Column {
                 };
                 format!("[{mark} {} ]", worker.state())
             }
-            Self::Rate => rate(worker.stats.rate),
+            Self::Rate => {
+                let value = rate(worker.stats.rate);
+                if rate_drop(worker.stats.rate, worker.stats.avg_1h) {
+                    format!("{value} ▾")
+                } else {
+                    value
+                }
+            }
             Self::Hour => rate(worker.stats.avg_1h),
             Self::Valid => count(worker.stats.valid_shares),
             Self::Invalid => count(worker.stats.invalid_shares),
@@ -433,6 +457,36 @@ fn stripe(frame: &mut Frame<'_>, row: Rect, index: usize) {
     }
 }
 
+fn rate_drop(now: Option<u64>, average: Option<u64>) -> bool {
+    let (Some(now), Some(average)) = (now, average) else {
+        return false;
+    };
+    average > 0 && now * 10 < average * 7
+}
+
+fn payout_eta(threshold: Option<u64>, confirmed: Option<u64>, daily: Option<u64>) -> String {
+    let (threshold, confirmed, daily) = (
+        threshold.unwrap_or(0),
+        confirmed.unwrap_or(0),
+        daily.unwrap_or(0),
+    );
+    let remaining = threshold.saturating_sub(confirmed);
+    if remaining == 0 {
+        return "reached".into();
+    }
+    if daily == 0 {
+        return "unknown".into();
+    }
+    let hours = remaining * 24 / daily;
+    let days = hours / 24;
+    let rest = hours % 24;
+    if days > 0 {
+        format!("~{days}d {rest}h")
+    } else {
+        format!("~{rest}h")
+    }
+}
+
 fn share_quality(total: u64, valid: u64) -> String {
     if total == 0 {
         "0.00%".into()
@@ -630,7 +684,7 @@ pub(super) fn wallet(
             Constraint::Length(gap),
             Constraint::Length(1 + gap),
             Constraint::Length(gap),
-            Constraint::Length(2),
+            Constraint::Length(3),
             Constraint::Length(gap),
             Constraint::Min(0),
         ])
@@ -706,6 +760,14 @@ pub(super) fn wallet(
         &[
             ("Daily credited", amount(revenue.daily_credited)),
             ("Daily paid", amount(revenue.daily_paid)),
+            (
+                "Payout ETA",
+                payout_eta(
+                    revenue.payout_threshold,
+                    revenue.confirmed_balance,
+                    revenue.daily_credited,
+                ),
+            ),
         ],
     );
     if let Some(counters) = counters {
@@ -764,7 +826,13 @@ fn value_rows(frame: &mut Frame<'_>, area: Rect, values: &[(&str, String)]) {
     }
 }
 
-pub(super) fn filter_row(frame: &mut Frame<'_>, area: Rect, query: &str, draft: Option<&str>) {
+pub(super) fn filter_row(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    query: &str,
+    draft: Option<&str>,
+    match_hint: Option<usize>,
+) {
     let label = "Name filter  ";
     let available = area.width.saturating_sub(label.len() as u16);
     let (value, color) = if let Some(draft) = draft {
@@ -783,13 +851,19 @@ pub(super) fn filter_row(frame: &mut Frame<'_>, area: Rect, query: &str, draft: 
     } else {
         (elide(query, available), TEXT)
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(vec![
-            Span::styled(label, Style::default().fg(MUTED)),
-            Span::styled(value, bold(color)),
-        ])),
-        area,
-    );
+    let mut spans = vec![
+        Span::styled(label, Style::default().fg(MUTED)),
+        Span::styled(value, bold(color)),
+    ];
+    if draft.is_some() {
+        if let Some(count) = match_hint {
+            spans.push(Span::styled(
+                format!("  {count} matches"),
+                Style::default().fg(MUTED),
+            ));
+        }
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
 pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: bool, picker: bool) {
@@ -806,6 +880,7 @@ pub(super) fn catalogue(frame: &mut Frame<'_>, area: Rect, app: &App, focused: b
         filter.inner(Margin::new(1, 0)),
         app.archive_query(),
         app.filter_draft(),
+        app.filter_match_hint(),
     );
     let roster = app.data.roster(app.mode);
     let names = app.archive_names().collect::<Vec<_>>();
@@ -892,6 +967,25 @@ mod tests {
         assert_eq!(amount(Some(1)), "0.000000000001");
         assert_eq!(amount(Some(0)), "0");
         assert_eq!(amount(None), "—");
+    }
+
+    #[test]
+    fn rate_drop_marks_only_significant_declines() {
+        assert!(rate_drop(Some(1_000), Some(2_000)));
+        assert!(!rate_drop(Some(1_500), Some(2_000)));
+        assert!(!rate_drop(Some(2_500), Some(2_000)));
+        assert!(!rate_drop(None, Some(2_000)));
+        assert!(!rate_drop(Some(1_000), None));
+        assert!(!rate_drop(Some(0), Some(0)));
+    }
+
+    #[test]
+    fn payout_eta_extrapolates_from_the_credited_rate() {
+        assert_eq!(payout_eta(Some(1_000), Some(0), Some(100)), "~10d 0h");
+        assert_eq!(payout_eta(Some(1_000), Some(900), Some(25)), "~4d 0h");
+        assert_eq!(payout_eta(Some(120), Some(20), Some(100)), "~1d 0h");
+        assert_eq!(payout_eta(Some(1_000), Some(1_000), Some(100)), "reached");
+        assert_eq!(payout_eta(Some(1_000), Some(0), Some(0)), "unknown");
     }
 
     #[test]

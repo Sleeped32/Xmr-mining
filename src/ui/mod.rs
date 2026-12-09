@@ -334,13 +334,24 @@ fn workers(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile, modal
     let summary = panel(frame, summary, "Current fleet", TEXT, false);
     let [status, filter] =
         Layout::vertical([Constraint::Length(1); 2]).areas(summary.inner(Margin::new(1, 0)));
-    text(
-        frame,
+    frame.render_widget(
+        Paragraph::new(Line::from(vec![
+            Span::styled(panels::fleet(app), bold(TEXT)),
+            Span::raw("   "),
+            Span::styled(
+                panels::fleet_breakdown(app),
+                Style::default().fg(panels::fleet_freshness(app)),
+            ),
+        ])),
         status,
-        format!("{}   {}", panels::fleet(app), panels::fleet_breakdown(app)),
-        MUTED,
     );
-    panels::filter_row(frame, filter, app.roster_query(), app.filter_draft());
+    panels::filter_row(
+        frame,
+        filter,
+        app.roster_query(),
+        app.filter_draft(),
+        app.filter_match_hint(),
+    );
     if profile == Profile::Wide {
         let [roster, details] =
             Layout::horizontal([Constraint::Percentage(61), Constraint::Percentage(39)])
@@ -611,6 +622,16 @@ fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) 
 fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     let [divider, body] = Layout::vertical([Constraint::Length(1); 2]).areas(area);
     rule(frame, divider);
+    if app.data.demo().is_some() && divider.width >= 128 {
+        let hint = "set HASHVAULT_WALLET for live data";
+        let width = hint.len() as u16;
+        text(
+            frame,
+            Rect::new(divider.x + divider.width - width, divider.y, width, 1),
+            hint,
+            MUTED,
+        );
+    }
     frame.render_widget(Block::default().style(Style::default().bg(CHROME)), body);
     let worker_action = if app.selected_worker().is_some() {
         "Enter Inspect"
@@ -776,6 +797,26 @@ fn below_minimum(frame: &mut Frame<'_>, area: Rect, route: Route) {
     } else {
         text(frame, area, "q Quit", MUTED);
     }
+}
+
+pub(crate) fn terminal_title(app: &App) -> String {
+    let stats = app.data.stats(app.mode);
+    let roster = app.data.roster(app.mode);
+    let online = roster
+        .rows()
+        .iter()
+        .filter(|worker| worker.offline == Some(false))
+        .count();
+    let source = if app.data.demo().is_some() {
+        " · demo"
+    } else {
+        ""
+    };
+    format!(
+        "HashVault{source} · {} · {online} / {} online",
+        panels::rate(stats.rate),
+        roster.rows().len()
+    )
 }
 
 fn panel(frame: &mut Frame<'_>, area: Rect, title: &str, accent: Color, focused: bool) -> Rect {
@@ -1001,6 +1042,62 @@ mod tests {
         assert!(
             screen.contains("Share quality"),
             "per-worker quality in inspector"
+        );
+    }
+
+    #[test]
+    fn live_draft_filter_shows_a_match_count_and_demo_hints_the_wallet_env() {
+        let mut app = App::default();
+        app.route = Route::Workers;
+        app.handle_key(
+            crossterm::event::KeyEvent::new(
+                KeyCode::Char('/'),
+                crossterm::event::KeyModifiers::NONE,
+            ),
+            Profile::Wide,
+        );
+        app.handle_key(
+            crossterm::event::KeyEvent::new(
+                KeyCode::Char('w'),
+                crossterm::event::KeyModifiers::NONE,
+            ),
+            Profile::Wide,
+        );
+        let screen = render_text(&app, 144, 40);
+        assert!(screen.contains("2 matches"), "draft match count is live");
+        assert!(
+            screen.contains("set HASHVAULT_WALLET for live data"),
+            "demo footer hint at wide sizes"
+        );
+        let narrow = render_text(&app, 64, 20);
+        assert!(
+            !narrow.contains("set HASHVAULT_WALLET for live data"),
+            "narrow footers stay clear"
+        );
+    }
+
+    #[test]
+    fn wallet_panel_estimates_the_payout_and_fresh_fleet_shows_age() {
+        let mut app = App::default();
+        let screen = render_text(&app, 144, 40);
+        assert!(
+            screen.contains("Payout ETA") && screen.contains("~5d 10h"),
+            "ETA from the credited rate against the threshold"
+        );
+        app.route = Route::Workers;
+        let screen = render_text(&app, 144, 40);
+        assert!(
+            screen.contains(" ago"),
+            "fresh fleet breakdown carries the report age"
+        );
+    }
+
+    #[test]
+    fn terminal_title_carries_rate_fleet_and_demo_state() {
+        let app = App::default();
+        assert_eq!(
+            terminal_title(&app),
+            "HashVault · demo · 10.08 kH/s · 2 / 2 online"
         );
     }
 }

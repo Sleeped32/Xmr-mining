@@ -41,6 +41,7 @@ fn run() -> io::Result<u8> {
         let mut app = App::new(data::DashboardData::load(config)?);
         app.tick();
         let mut profile = Profile::BelowMinimum;
+        let mut last_title = String::new();
         loop {
             let size = terminal.size()?;
             if size == terminal.get_frame().area().as_size() {
@@ -62,6 +63,11 @@ fn run() -> io::Result<u8> {
             }
             graphics.show_headline(presentation.headline)?;
             graphics.sync(presentation.plot);
+            let title = ui::terminal_title(&app);
+            if title != last_title {
+                crossterm::execute!(io::stdout(), crossterm::terminal::SetTitle(title.clone()))?;
+                last_title = title;
+            }
 
             let mut redraw = false;
             while !redraw {
