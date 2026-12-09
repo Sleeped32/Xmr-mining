@@ -68,6 +68,7 @@ pub(crate) enum Response {
     Redraw,
     Unchanged,
     Copy(String),
+    Export(crate::data::export::ExportFormat),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -123,6 +124,7 @@ pub(crate) struct App {
     chart_selection: HashMap<ChartKey, u64>,
     pub(crate) roster_sort: Sort,
     pub(crate) paused: bool,
+    pub(crate) status_note: Option<String>,
 }
 
 impl App {
@@ -148,6 +150,7 @@ impl App {
             chart_selection: HashMap::new(),
             roster_sort: Sort::default(),
             paused: false,
+            status_note: None,
         };
         app.sync_selections();
         app
@@ -216,6 +219,10 @@ impl App {
 
     pub(crate) fn archive_query(&self) -> &str {
         &self.archive_filter[self.mode.index()]
+    }
+
+    pub(crate) fn set_status_note(&mut self, note: String) {
+        self.status_note = Some(note);
     }
 
     pub(crate) fn filter_match_hint(&self) -> Option<usize> {
@@ -579,11 +586,12 @@ impl App {
             || (key.modifiers == KeyModifiers::SHIFT
                 && matches!(
                     code,
-                    KeyCode::BackTab | KeyCode::Tab | KeyCode::Char('?' | '/' | 'C')
+                    KeyCode::BackTab | KeyCode::Tab | KeyCode::Char('?' | '/' | 'C' | 'E')
                 )))
         {
             return Response::Unchanged;
         }
+        self.status_note = None;
 
         if self.overlay.is_some() || self.inspector_overlay(profile) {
             if self.overlay.is_none() && code == KeyCode::Char('h') {
@@ -651,6 +659,8 @@ impl App {
                 Some(name) => Response::Copy(name),
                 None => Response::Unchanged,
             },
+            KeyCode::Char('e') => Response::Export(crate::data::export::ExportFormat::Csv),
+            KeyCode::Char('E') => Response::Export(crate::data::export::ExportFormat::Json),
             KeyCode::Char('d' | 'r') => {
                 if !self.data.refresh_or_replay(code == KeyCode::Char('d')) {
                     return Response::Unchanged;
@@ -1177,6 +1187,19 @@ mod tests {
         assert_eq!(
             key(&mut app, KeyCode::Char('C')),
             Response::Copy("worker-01".into())
+        );
+    }
+
+    #[test]
+    fn e_and_shift_e_request_history_exports() {
+        let mut app = App::default();
+        assert_eq!(
+            key(&mut app, KeyCode::Char('e')),
+            Response::Export(crate::data::export::ExportFormat::Csv)
+        );
+        assert_eq!(
+            key(&mut app, KeyCode::Char('E')),
+            Response::Export(crate::data::export::ExportFormat::Json)
         );
     }
 }

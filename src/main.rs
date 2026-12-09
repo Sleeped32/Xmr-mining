@@ -89,6 +89,21 @@ fn run() -> io::Result<u8> {
                             Response::Copy(text) => {
                                 copy_to_clipboard(&text)?;
                             }
+                            Response::Export(format) => {
+                                let dir = data::export::default_dir();
+                                let note = match data::export::write(
+                                    &app.data,
+                                    app.mode,
+                                    app.range(),
+                                    format,
+                                    &dir,
+                                ) {
+                                    Ok(path) => format!("exported {}", path.display()),
+                                    Err(error) => format!("export failed: {error}"),
+                                };
+                                app.set_status_note(note);
+                                redraw = true;
+                            }
                         },
                         Input::Resize(width, height) => {
                             graphics.clear();

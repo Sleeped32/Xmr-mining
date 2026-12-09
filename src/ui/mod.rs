@@ -593,20 +593,18 @@ fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) 
                 frame,
                 inside,
                 &[
-                    "1 / 2 / 3    Overview / Workers / History",
-                    "Tab / Shift+Tab    Change pane",
-                    "Enter    Open the focused view or inspector",
-                    "m    Switch mining mode    v    History scope",
-                    "[ / ]    Chart range    ← / →    Inspect samples",
-                    "w    Wallet",
-                    "↑ / ↓    Select row    h    Worker history",
-                    "/    Filter Workers or Worker History",
+                    "Global    q Quit · ? Help · m Mode · w Wallet",
+                    "          [ ] Range · Esc Back · Ctrl+C Quit",
+                    "Overview  Tab Chart · ↑↓ Rows · Enter Inspect",
+                    "Workers   Tab Inspector · / Filter · s Sort",
+                    "          g/G Edges · h History · Space Pause",
+                    "          c Copy wallet · C Copy worker · e/E Export",
+                    "History   v Scope · ←→ Sample",
                     if app.data.is_live() {
-                        "r    Refresh HashVault"
+                        "Live      r Refresh HashVault"
                     } else {
-                        "d    Next demo step    r    Reset API capture"
+                        "Demo      d Next demo step · r Reset API capture"
                     },
-                    "Esc    Close or go back    q / Ctrl+C    Quit",
                 ],
             );
         }
@@ -622,12 +620,24 @@ fn overlay_body(frame: &mut Frame<'_>, area: Rect, app: &App, overlay: Overlay) 
 fn footer_bar(frame: &mut Frame<'_>, area: Rect, app: &App, profile: Profile) {
     let [divider, body] = Layout::vertical([Constraint::Length(1); 2]).areas(area);
     rule(frame, divider);
-    if app.data.demo().is_some() && divider.width >= 128 {
-        let hint = "set HASHVAULT_WALLET for live data";
+    let note = app.status_note.as_deref();
+    let hint = if note.is_some() && divider.width >= 60 {
+        note
+    } else if app.data.demo().is_some() && divider.width >= 128 {
+        Some("set HASHVAULT_WALLET for live data")
+    } else {
+        None
+    };
+    if let Some(hint) = hint {
         let width = hint.len() as u16;
         text(
             frame,
-            Rect::new(divider.x + divider.width - width, divider.y, width, 1),
+            Rect::new(
+                divider.x + divider.width.saturating_sub(width),
+                divider.y,
+                width,
+                1,
+            ),
             hint,
             MUTED,
         );
@@ -1099,5 +1109,38 @@ mod tests {
             terminal_title(&app),
             "HashVault · demo · 10.08 kH/s · 2 / 2 online"
         );
+    }
+
+    #[test]
+    fn status_note_replaces_the_demo_hint_until_the_next_key() {
+        let mut app = App::default();
+        app.set_status_note("exported history-24h.csv".into());
+        let screen = render_text(&app, 144, 40);
+        assert!(screen.contains("exported history-24h.csv"));
+        assert!(
+            !screen.contains("set HASHVAULT_WALLET for live data"),
+            "the note outranks the demo hint"
+        );
+        app.handle_key(
+            crossterm::event::KeyEvent::new(KeyCode::Tab, crossterm::event::KeyModifiers::NONE),
+            Profile::Wide,
+        );
+        let screen = render_text(&app, 144, 40);
+        assert!(
+            screen.contains("set HASHVAULT_WALLET for live data"),
+            "the next key clears the note"
+        );
+    }
+
+    #[test]
+    fn help_overlay_groups_shortcuts_by_tab() {
+        let mut app = App::default();
+        app.overlay = Some(Overlay::Help);
+        let screen = render_text(&app, 144, 40);
+        assert!(screen.contains("Global"));
+        assert!(screen.contains("Overview"));
+        assert!(screen.contains("Workers"));
+        assert!(screen.contains("History"));
+        assert!(screen.contains("e/E Export"));
     }
 }
